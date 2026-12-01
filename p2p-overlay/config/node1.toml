@@ -1,0 +1,32 @@
+# Конфигурация узла 1. Все параметры меняются без правки кода.
+[node]
+name  = "node1"
+host  = "127.0.0.1"
+port  = 9001
+state_dir = "state/node1"
+
+[protocol]
+version = 1
+max_frame_payload = 65536     # байт; проверяется ДО выделения буфера
+
+[timeouts]                     # секунды
+connect = 3.0                  # установка TCP-соединения
+request = 3.0                  # ожидание ответа на запрос
+frame   = 5.0                  # пауза внутри недочитанного кадра
+idle    = 60.0                 # простой соединения (0 = выключено)
+
+[dht]
+node_id_bits = 256             # 256 = полный SHA-256
+k_bucket_size = 4              # K (продвинутый уровень)
+alpha = 3                      # параллельных запросов в lookup
+find_node_limit = 4            # максимум контактов в ответе FIND_NODE
+lookup_max_iterations = 20
+
+[bootstrap]
+seeds = []                     # например ["127.0.0.1:9001"]
+retries = 5
+retry_delay = 0.5
+
+[output]
+dump_table = true              # state_dir/routing_table.json
+trace_lookups = true           # state_dir/lookups.jsonl
