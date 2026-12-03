@@ -12,7 +12,10 @@ import os
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization as ser
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey, Ed25519PublicKey,
+)
 
 from ..dht.ids import check_bits, node_id_from_public_key
 
@@ -29,6 +32,15 @@ def canonical_encode(private_key: Ed25519PrivateKey) -> bytes:
     return private_key.public_key().public_bytes(
         ser.Encoding.Raw, ser.PublicFormat.Raw
     )
+
+
+def verify_signature(public_key: bytes, signature: bytes, data: bytes) -> bool:
+    """Проверка подписи Ed25519; любые ошибки формата дают False."""
+    try:
+        Ed25519PublicKey.from_public_bytes(public_key).verify(signature, data)
+    except (InvalidSignature, ValueError):
+        return False
+    return True
 
 
 class Identity:
@@ -84,6 +96,9 @@ class Identity:
             os.chmod(path, 0o600)
         except OSError:
             pass
+
+    def sign(self, data: bytes) -> bytes:
+        return self._private_key.sign(data)
 
     def __repr__(self) -> str:  # закрытый ключ в repr не попадает
         return f"Identity(node_id={self.node_id.hex()[:16]}…)"

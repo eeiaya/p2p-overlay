@@ -34,3 +34,16 @@ def bucket_index(local_id: bytes, other_id: bytes) -> int:
 
 def sort_by_distance(ids, target: bytes) -> list[bytes]:
     return sorted(ids, key=lambda x: xor_distance(x, target))
+
+
+def dht_key_for_node(node_id: bytes, id_bits: int = 256) -> bytes:
+    """Ключ адресной записи узла: SHA-256("node:" || NodeID) (ТЗ, 10.3)."""
+    check_bits(id_bits)
+    return hashlib.sha256(b"node:" + node_id).digest()[: id_bits // 8]
+
+
+def dht_key_for_alias(normalized_alias: str, id_bits: int = 256) -> bytes:
+    """Ключ псевдонима: SHA-256("alias:" || normalize(alias)) (ТЗ, 10.3)."""
+    check_bits(id_bits)
+    return hashlib.sha256(b"alias:" + normalized_alias.encode("utf-8")).digest()[
+        : id_bits // 8]

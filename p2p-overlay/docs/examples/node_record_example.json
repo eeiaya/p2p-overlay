@@ -1,0 +1,12 @@
+{
+  "node_id": "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f9721b9",
+  "public_key": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+  "addresses": [
+    "127.0.0.1:9001"
+  ],
+  "sequence": 7,
+  "issued_at": 1700000000,
+  "expires_at": 1700000180,
+  "alias": "alice",
+  "signature": "10b265908595a8f5f4dc8923fe73d233b0bf9fd1e12b7b62aca2a9245878ec3080d05679d5f3af642b44cf91fdb769f7459ecf0d6d66818a75897e1c5ba5500d"
+}

@@ -28,6 +28,7 @@ from .ids import xor_distance
 class QueryResponse:
     contacts: list[Contact]
     invalid: int = 0
+    value: object | None = None     # значение, если узел вернул его (FIND_VALUE)
 
 
 @dataclass
@@ -36,6 +37,7 @@ class LookupResult:
     found: bool
     closest: list[Contact]
     trace: dict = field(default_factory=dict)
+    values: list[tuple[bytes, object]] = field(default_factory=list)  # (узел, значение)
 
 
 async def iterative_find_node(
@@ -49,6 +51,7 @@ async def iterative_find_node(
     max_iterations: int = 20,
     rpc_timeout: float | None = None,
     on_failure: Callable[[Contact], None] | None = None,
+    kind: str = "find_node",
 ) -> LookupResult:
     lookup_id = secrets.token_hex(6)
     started_at = time.time()
@@ -60,6 +63,7 @@ async def iterative_find_node(
     failed: set[bytes] = set()
     responded: set[bytes] = set()
     iterations: list[dict] = []
+    values: list[tuple[bytes, object]] = []
     rpc_count = timeouts = errors = invalid_total = 0
 
     for c in initial:
@@ -116,6 +120,9 @@ async def iterative_find_node(
                     invalid_total += resp.invalid
                     entry.update(returned=len(resp.contacts), new=new,
                                  invalid=resp.invalid)
+                    if resp.value is not None:
+                        values.append((c.node_id, resp.value))
+                        entry["value"] = True
                 else:
                     failed.add(c.node_id)
                     if outcome == "timeout":
@@ -136,6 +143,7 @@ async def iterative_find_node(
                      key=lambda c: xor_distance(c.node_id, target))[:k]
     found = target in responded
     trace = {
+        "kind": kind,
         "lookup_id": lookup_id,
         "initiator": local_id.hex(),
         "target": target.hex(),
@@ -153,4 +161,5 @@ async def iterative_find_node(
         "found_via": (via[target].hex() if found and via.get(target) else None),
         "discovered": {i.hex(): (via[i].hex() if via[i] else None) for i in cand},
     }
-    return LookupResult(target=target, found=found, closest=closest, trace=trace)
+    return LookupResult(target=target, found=found, closest=closest,
+                        trace=trace, values=values)

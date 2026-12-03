@@ -59,13 +59,15 @@ class RpcTests(Base):
             m.table.observe(Contact(i.node_id, i.public_key, "127.0.0.1", 9))
         self.assertGreaterEqual(len(m.table), 6)
         target = bytes.fromhex("1234")
+        # Ожидание считаем ДО запроса: после ответа m проверит отправителя
+        # и может вытеснить недоступный выдуманный контакт из полной корзины.
+        expected = m.table.closest(target, 3, exclude={c.identity.node_id})
         resp = await c.find_node(m.self_contact, target)
         await m.settle()
         self.assertLessEqual(len(resp.contacts), 3)
         self.assertEqual(len(resp.contacts), 3)
         dists = [xor_distance(x.node_id, target) for x in resp.contacts]
         self.assertEqual(dists, sorted(dists))
-        expected = m.table.closest(target, 3, exclude={c.identity.node_id})
         self.assertEqual([x.node_id for x in resp.contacts],
                          [x.node_id for x in expected])
 

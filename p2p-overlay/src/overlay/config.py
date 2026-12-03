@@ -43,6 +43,20 @@ class Config:
     advertise_host: str = ""          # "" -> host
     dump_table: bool = True           # писать routing_table.json в state_dir
     trace_lookups: bool = True        # писать lookups.jsonl в state_dir
+    # --- записи и репликация (этап 3) ---
+    record_ttl: int = 180             # срок жизни публикуемой записи, с (ТЗ: 120–300)
+    record_max_lifetime: int = 300    # максимум, принимаемый от других, с
+    clock_skew: int = 30              # допуск на расхождение часов, с
+    max_record_size: int = 2048       # байт
+    max_addresses: int = 4
+    max_stored_records: int = 1000
+    replication_factor: int = 3       # R
+    store_min_acks: int = 2           # STORE успешен при >= стольких подтверждениях
+    republish_interval: float = 0.0   # 0 -> record_ttl / 2
+    maintenance_interval: float = 5.0 # очистка по TTL и проверка переопубликования
+    publish_self: bool = False        # публиковать и обновлять собственную запись
+    alias: str = ""                   # псевдоним для публикации ("" — без псевдонима)
+    persist_store: bool = True        # хранить записи в state_dir/store.json
 
     def __post_init__(self) -> None:
         if not 0 < self.max_frame_payload <= HARD_MAX_FRAME_PAYLOAD:
@@ -57,10 +71,22 @@ class Config:
             raise ValueError("k_bucket_size and alpha must be >= 1")
         if self.lookup_max_iterations < 1:
             raise ValueError("lookup_max_iterations must be >= 1")
+        if not 1 <= self.record_ttl <= self.record_max_lifetime:
+            raise ValueError("record_ttl must be in 1..record_max_lifetime")
+        if not 1 <= self.store_min_acks <= self.replication_factor:
+            raise ValueError("need 1 <= store_min_acks <= replication_factor")
+        if self.republish_every > self.record_ttl / 2:
+            raise ValueError("republish interval must not exceed record_ttl / 2")
+        if self.maintenance_interval <= 0:
+            raise ValueError("maintenance_interval must be > 0")
 
     @property
     def find_limit(self) -> int:
         return self.find_node_limit or self.k_bucket_size
+
+    @property
+    def republish_every(self) -> float:
+        return self.republish_interval or self.record_ttl / 2
 
 
 def load_config(path: str | Path) -> Config:
@@ -72,6 +98,7 @@ def load_config(path: str | Path) -> Config:
     dht = raw.get("dht", {})
     boot = raw.get("bootstrap", {})
     out = raw.get("output", {})
+    rec = raw.get("records", {})
     d = Config()
     return Config(
         name=node.get("name", d.name),
@@ -96,4 +123,18 @@ def load_config(path: str | Path) -> Config:
         advertise_host=node.get("advertise_host", d.advertise_host),
         dump_table=bool(out.get("dump_table", d.dump_table)),
         trace_lookups=bool(out.get("trace_lookups", d.trace_lookups)),
+        record_ttl=int(rec.get("ttl", d.record_ttl)),
+        record_max_lifetime=int(rec.get("max_lifetime", d.record_max_lifetime)),
+        clock_skew=int(rec.get("clock_skew", d.clock_skew)),
+        max_record_size=int(rec.get("max_size", d.max_record_size)),
+        max_addresses=int(rec.get("max_addresses", d.max_addresses)),
+        max_stored_records=int(rec.get("max_stored", d.max_stored_records)),
+        replication_factor=int(rec.get("replication_factor", d.replication_factor)),
+        store_min_acks=int(rec.get("store_min_acks", d.store_min_acks)),
+        republish_interval=float(rec.get("republish_interval", d.republish_interval)),
+        maintenance_interval=float(
+            rec.get("maintenance_interval", d.maintenance_interval)),
+        publish_self=bool(rec.get("publish_self", d.publish_self)),
+        alias=str(rec.get("alias", d.alias)),
+        persist_store=bool(rec.get("persist_store", d.persist_store)),
     )

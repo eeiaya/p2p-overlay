@@ -30,3 +30,18 @@ retry_delay = 0.5
 [output]
 dump_table = true              # state_dir/routing_table.json
 trace_lookups = true           # state_dir/lookups.jsonl
+
+[records]
+ttl = 180                      # срок жизни записи, с (ТЗ: 120–300)
+max_lifetime = 300             # максимум, принимаемый от других
+clock_skew = 30
+max_size = 2048
+max_addresses = 4
+max_stored = 1000
+replication_factor = 3         # R
+store_min_acks = 2             # STORE успешен при >= 2 подтверждениях
+republish_interval = 0         # 0 = ttl / 2
+maintenance_interval = 5.0
+publish_self = false           # true: публиковать собственную запись
+alias = ""                     # например "alice"
+persist_store = true           # state_dir/store.json

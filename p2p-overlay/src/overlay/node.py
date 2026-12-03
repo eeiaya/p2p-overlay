@@ -6,15 +6,20 @@ import json
 import logging
 import os
 import time
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 
 from .config import Config
 from .dht.contact import Contact
-from .dht.ids import bucket_index
+from .dht.ids import dht_key_for_alias, dht_key_for_node, xor_distance
 from .dht.lookup import LookupResult, QueryResponse, iterative_find_node
+from .dht.record import (
+    KEY_MISMATCH, NodeRecord, RecordError, RecordLimits, normalize_alias,
+    select_best_record, validate_record,
+)
 from .dht.routing import ObserveStatus, RoutingTable
+from .dht.store import PutStatus, RecordStore
 from .identity.identity import Identity
 from .protocol.messages import Flags, MsgType
 from .protocol.wire import (
@@ -44,9 +49,39 @@ class PingResult(NamedTuple):
     rtt: float
 
 
+@dataclass
+class PublishResult:
+    """Итог STORE с репликацией (E3-4)."""
+    key: bytes
+    sequence: int
+    holders: list[bytes] = field(default_factory=list)       # подтвердили
+    failed: list[tuple[bytes, str]] = field(default_factory=list)
+    min_acks: int = 2
+    lookup_id: str = ""
+
+    @property
+    def success(self) -> bool:
+        return len(self.holders) >= self.min_acks
+
+    def to_dict(self) -> dict:
+        return {"key": self.key.hex(), "sequence": self.sequence,
+                "holders": [h.hex() for h in self.holders],
+                "failed": [[n.hex(), why] for n, why in self.failed],
+                "success": self.success, "lookup_id": self.lookup_id}
+
+
+@dataclass
+class FindValueResult:
+    record: NodeRecord | None
+    holders: list[bytes]            # узлы, вернувшие валидную запись
+    trace: dict
+
+
 class Node:
-    def __init__(self, cfg: Config, identity: Identity | None = None) -> None:
+    def __init__(self, cfg: Config, identity: Identity | None = None,
+                 clock: Callable[[], float] | None = None) -> None:
         self.cfg = cfg
+        self.clock = clock or time.time      # подменяется в тестах (управляемое время)
         if identity is None:
             identity = Identity.load_or_create(cfg.state_dir, cfg.node_id_bits)
         elif identity.id_bits != cfg.node_id_bits:
@@ -60,7 +95,19 @@ class Node:
         self._evicting: set[int] = set()
         self._dump_task: asyncio.Task | None = None
         self.lookup_traces: list[dict] = []
-        self.metrics = {"rpc_sent": 0, "rpc_ok": 0, "rpc_failed": 0, "rpc_received": 0}
+        self.metrics = {"rpc_sent": 0, "rpc_ok": 0, "rpc_failed": 0, "rpc_received": 0,
+                        "invalid_records": 0}
+        self.limits = RecordLimits(cfg.max_record_size, cfg.max_addresses,
+                                   cfg.record_max_lifetime, cfg.clock_skew)
+        self.store = RecordStore(
+            Path(cfg.state_dir) / "store.json" if cfg.persist_store else None,
+            cfg.max_stored_records)
+        self._last_publish: float | None = None
+        self._bg_task: asyncio.Task | None = None
+        dropped = self.store.load(self._validate_stored, cfg.node_id_bits)
+        if dropped:
+            log.warning("[%s] dropped %d invalid stored records on load",
+                        cfg.name, dropped)
 
     # --- свойства ---------------------------------------------------------
     @property
@@ -86,6 +133,8 @@ class Node:
         tasks = list(self._tasks)
         if self._dump_task:
             tasks.append(self._dump_task)
+        if self._bg_task:
+            tasks.append(self._bg_task)
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -107,6 +156,10 @@ class Node:
                 return self._on_ping(conn, frame)
             if frame.type == MsgType.FIND_NODE_REQUEST:
                 return self._on_find_node(conn, frame)
+            if frame.type == MsgType.STORE_REQUEST:
+                return self._on_store(conn, frame)
+            if frame.type == MsgType.FIND_VALUE_REQUEST:
+                return self._on_find_value(conn, frame)
         except WireError as exc:
             log.warning("[%s] bad %s from %s: %s", self.cfg.name,
                         MsgType(frame.type).name, conn.label, exc)
@@ -137,6 +190,34 @@ class Node:
             "sender": contact_to_wire(self.self_contact),
             "contacts": [contact_to_wire(c) for c in contacts],
         })
+
+    def _on_store(self, conn: Connection, frame: Frame) -> Frame:
+        body = decode_body(frame.payload)
+        key = parse_target(body.get("key"), self.cfg.node_id_bits)
+        sender = self._sender(conn, body)
+        self._observe_soon(sender)
+        status, reason = self._accept_record(key, body.get("record"))
+        log.info("[%s] RPC STORE <- %s key=%s %s%s", self.cfg.name, sender.short(),
+                 key.hex()[:8], status, f" ({reason})" if reason else "")
+        return self._response(frame, MsgType.STORE_RESPONSE, {
+            "sender": contact_to_wire(self.self_contact),
+            "status": status, "reason": reason})
+
+    def _on_find_value(self, conn: Connection, frame: Frame) -> Frame:
+        body = decode_body(frame.payload)
+        key = parse_target(body.get("key"), self.cfg.node_id_bits)
+        sender = self._sender(conn, body)
+        self._observe_soon(sender)
+        rec = self.store.get(key, self.clock())
+        reply = {"sender": contact_to_wire(self.self_contact)}
+        if rec is not None:
+            reply["record"] = rec.to_wire()
+        else:
+            reply["contacts"] = [contact_to_wire(c) for c in
+                                 self._contacts_for_response(key, sender.node_id)]
+        log.info("[%s] RPC FIND_VALUE <- %s key=%s %s", self.cfg.name, sender.short(),
+                 key.hex()[:8], "HIT" if rec is not None else "miss")
+        return self._response(frame, MsgType.FIND_VALUE_RESPONSE, reply)
 
     def _contacts_for_response(self, target: bytes, requester_id: bytes) -> list[Contact]:
         return self.table.closest(target, self.cfg.find_limit, exclude={requester_id})
@@ -338,6 +419,225 @@ class Node:
             return False
         return True
 
+    # --- записи: проверка, хранение, публикация (этап 3) -------------------------------
+    def _check_record(self, key: bytes, rec: NodeRecord) -> None:
+        """Полная проверка записи + что ключ DHT действительно принадлежит ей."""
+        validate_record(rec, now=self.clock(), id_bits=self.cfg.node_id_bits,
+                        limits=self.limits)
+        if key not in rec.dht_keys(self.cfg.node_id_bits):
+            raise RecordError(KEY_MISMATCH, "record may not be stored under this key")
+
+    def _validate_stored(self, key: bytes, rec: NodeRecord) -> None:
+        self._check_record(key, rec)
+
+    def _accept_record(self, key: bytes, wire) -> tuple[str, str]:
+        """Принять запись от сети или от самого себя -> (status, reason)."""
+        try:
+            rec = NodeRecord.from_wire(wire, self.cfg.node_id_bits)
+            self._check_record(key, rec)
+        except RecordError as exc:
+            self.metrics["invalid_records"] += 1
+            log.warning("[%s] record rejected: %s", self.cfg.name, exc)
+            return "rejected", exc.code
+        res = self.store.put(key, rec, self.clock())
+        if res.status is PutStatus.STORED:
+            log.info("[%s] RECORD stored key=%s owner=%s seq=%d expires_at=%d",
+                     self.cfg.name, key.hex()[:8], rec.node_id.hex()[:8],
+                     rec.sequence, rec.expires_at)
+        elif res.status is PutStatus.REJECTED:
+            log.warning("[%s] RECORD rejected key=%s owner=%s seq=%d: %s",
+                        self.cfg.name, key.hex()[:8], rec.node_id.hex()[:8],
+                        rec.sequence, res.reason)
+        return res.status.value, res.reason
+
+    async def store_rpc(self, contact: Contact, key: bytes,
+                        record: NodeRecord) -> tuple[str, str]:
+        """Один RPC STORE. Возвращает (status, reason) от хранителя."""
+        body = {"sender": contact_to_wire(self.self_contact), "key": key.hex(),
+                "record": record.to_wire()}
+        resp, _ = await self._rpc(contact.host, contact.port, MsgType.STORE_REQUEST,
+                                  body, MsgType.STORE_RESPONSE)
+        self._remote_contact(resp, contact.host, contact.port, contact.node_id)
+        status, reason = resp.get("status"), resp.get("reason", "")
+        if status not in ("stored", "duplicate", "rejected") or not isinstance(reason, str):
+            raise RpcError("bad STORE response")
+        self._observe_soon(contact)
+        return status, reason
+
+    async def _store_on(self, contact: Contact, key: bytes,
+                        record: NodeRecord) -> tuple[bool, str, bool]:
+        """-> (подтвердил, причина, узел_недоступен).
+
+        «Недоступен» (ошибка сети) — единственный случай, когда хранителя
+        заменяют следующим кандидатом. Отказ по существу (rollback,
+        alias_conflict, ...) заменой не лечится: узел входит в число R ближайших
+        и принял решение; обход отказа раскладывал бы конкурирующие записи
+        по разным узлам.
+        """
+        if contact.node_id == self.identity.node_id:
+            status, reason = self._accept_record(key, record.to_wire())
+        else:
+            try:
+                status, reason = await self.store_rpc(contact, key, record)
+            except RpcError as exc:
+                return False, f"rpc_error: {exc}"[:120], True
+        return status in ("stored", "duplicate"), reason or status, False
+
+    async def publish(self, key: bytes, record: NodeRecord) -> PublishResult:
+        """STORE на R ближайших доступных узлов; успех при >= store_min_acks."""
+        self._check_record(key, record)       # заведомо плохую запись не публикуем
+        R = self.cfg.replication_factor
+        res = await self.lookup(key)
+        pool = list(res.closest)
+        if all(c.node_id != self.identity.node_id for c in pool):
+            pool.append(self.self_contact)    # сам узел тоже может быть хранителем
+        pool.sort(key=lambda c: xor_distance(c.node_id, key))
+        out = PublishResult(key, record.sequence, min_acks=self.cfg.store_min_acks,
+                            lookup_id=res.trace["lookup_id"])
+        log.info("[%s] PUBLISH key=%s seq=%d candidates=%s", self.cfg.name,
+                 key.hex()[:8], record.sequence, [c.short() for c in pool])
+        refused = 0                            # места, занятые отказавшими хранителями
+        while pool and len(out.holders) + refused < R:
+            free = R - len(out.holders) - refused
+            batch, pool = pool[:free], pool[free:]
+            results = await asyncio.gather(
+                *(self._store_on(c, key, record) for c in batch))
+            for c, (ok, why, unreachable) in zip(batch, results):
+                if ok:
+                    out.holders.append(c.node_id)
+                    log.info("[%s] PUBLISH holder %s ack (%s)", self.cfg.name,
+                             c.short(), why)
+                else:
+                    out.failed.append((c.node_id, why))
+                    if not unreachable:
+                        refused += 1
+                    log.warning("[%s] PUBLISH holder %s %s: %s", self.cfg.name,
+                                c.short(), "unreachable" if unreachable else "refused",
+                                why)
+        log.info("[%s] PUBLISH key=%s seq=%d holders=%d/%d success=%s", self.cfg.name,
+                 key.hex()[:8], record.sequence, len(out.holders), R, out.success)
+        return out
+
+    # --- собственная запись и её жизненный цикл (E3-7) ---------------------------------------
+    def _next_sequence(self, now: int) -> int:
+        path = self.state_path / "record_seq"
+        try:
+            last = int(path.read_text().strip())
+        except (OSError, ValueError):
+            last = 0
+        seq = max(last + 1, now)       # от времени: не откатывается и после потери файла
+        try:
+            self.state_path.mkdir(parents=True, exist_ok=True)
+            path.write_text(str(seq))
+        except OSError as exc:
+            log.warning("[%s] cannot persist record sequence: %s", self.cfg.name, exc)
+        return seq
+
+    def make_own_record(self, alias: str = "") -> NodeRecord:
+        now = int(self.clock())
+        return NodeRecord.create(self.identity, [f"{self.self_contact.host}:{self.port}"],
+                                 self._next_sequence(now), now,
+                                 self.cfg.record_ttl, alias)
+
+    async def publish_self(self) -> list[PublishResult]:
+        """Публикует новую версию своей записи (и под псевдонимом, если задан)."""
+        alias = normalize_alias(self.cfg.alias) if self.cfg.alias else ""
+        rec = self.make_own_record(alias)
+        results = [await self.publish(dht_key_for_node(rec.node_id, self.cfg.node_id_bits),
+                                      rec)]
+        if alias:
+            results.append(await self.publish(
+                dht_key_for_alias(alias, self.cfg.node_id_bits), rec))
+        self._last_publish = self.clock()
+        log.info("[%s] RECORD republish seq=%d ttl=%d next_in=%.0fs success=%s",
+                 self.cfg.name, rec.sequence, self.cfg.record_ttl,
+                 self.cfg.republish_every, [r.success for r in results])
+        return results
+
+    async def maintenance_once(self) -> None:
+        """Очистка по TTL и переопубликование (вызывается периодически)."""
+        now = self.clock()
+        for key, rec in self.store.purge(now):
+            log.info("[%s] RECORD expired+purged key=%s owner=%s seq=%d", self.cfg.name,
+                     key.hex()[:8], rec.node_id.hex()[:8], rec.sequence)
+        if self.cfg.publish_self and (
+                self._last_publish is None
+                or now - self._last_publish >= self.cfg.republish_every):
+            try:
+                await self.publish_self()
+            except Exception:  # noqa: BLE001  сбой публикации не должен ронять узел
+                log.exception("[%s] republish failed", self.cfg.name)
+
+    def start_background(self) -> None:
+        if self._bg_task is None:
+            self._bg_task = asyncio.create_task(self._maintenance_loop())
+
+    async def _maintenance_loop(self) -> None:
+        while True:
+            await self.maintenance_once()
+            await asyncio.sleep(self.cfg.maintenance_interval)
+
+    # --- поиск записей (E3-3) -------------------------------------------------------------------
+    async def _find_value_rpc(self, contact: Contact, key: bytes) -> QueryResponse:
+        body = {"sender": contact_to_wire(self.self_contact), "key": key.hex()}
+        try:
+            resp, _ = await self._rpc(contact.host, contact.port,
+                                      MsgType.FIND_VALUE_REQUEST, body,
+                                      MsgType.FIND_VALUE_RESPONSE)
+        except RpcTimeout as exc:
+            raise asyncio.TimeoutError(str(exc)) from exc
+        self._remote_contact(resp, contact.host, contact.port, contact.node_id)
+        self._observe_soon(contact)
+        if "record" in resp:
+            # Чужим данным не верим: подпись, срок и ключ проверяются заново.
+            try:
+                rec = NodeRecord.from_wire(resp["record"], self.cfg.node_id_bits)
+                self._check_record(key, rec)
+            except RecordError as exc:
+                self.metrics["invalid_records"] += 1
+                log.warning("[%s] invalid record from %s ignored: %s", self.cfg.name,
+                            contact.short(), exc)
+                return QueryResponse([], invalid=1)
+            return QueryResponse([], value=rec)
+        contacts, invalid = self._parse_contacts(resp.get("contacts"))
+        return QueryResponse(contacts, invalid)
+
+    async def find_value(self, key: bytes) -> FindValueResult:
+        """Итеративный FIND_VALUE: опрашивает ближайшие узлы и выбирает лучшую запись."""
+        def on_failure(contact: Contact) -> None:
+            if self.table.remove(contact.node_id):
+                self._schedule_dump()
+
+        res = await iterative_find_node(
+            local_id=self.identity.node_id, target=key,
+            initial=self.table.closest(key, self.cfg.k_bucket_size),
+            query=lambda c: self._find_value_rpc(c, key), k=self.cfg.k_bucket_size,
+            alpha=self.cfg.alpha, max_iterations=self.cfg.lookup_max_iterations,
+            rpc_timeout=self.cfg.request_timeout + 1.0, on_failure=on_failure,
+            kind="find_value")
+        records = [v for _, v in res.values]
+        holders = [nid for nid, _ in res.values]
+        local = self.store.get(key, self.clock())
+        if local is not None:
+            records.append(local)
+            holders.append(self.identity.node_id)
+        best = select_best_record(records)
+        res.trace["value"] = {
+            "found": best is not None, "holders": [h.hex() for h in holders],
+            "best_sequence": best.sequence if best else None}
+        self._record_trace(res.trace)
+        return FindValueResult(best, holders, res.trace)
+
+    async def find_node_record(self, node_id: bytes) -> FindValueResult:
+        res = await self.find_value(dht_key_for_node(node_id, self.cfg.node_id_bits))
+        if res.record is not None and res.record.node_id != node_id:
+            return FindValueResult(None, [], res.trace)
+        return res
+
+    async def resolve_alias(self, alias: str) -> FindValueResult:
+        return await self.find_value(
+            dht_key_for_alias(normalize_alias(alias), self.cfg.node_id_bits))
+
     # --- экспорт и трассы ------------------------------------------------------------
     def dump_routing_table(self, path: str | Path | None = None) -> None:
         if path is None and not self.cfg.dump_table:
@@ -365,9 +665,10 @@ class Node:
     def _record_trace(self, trace: dict) -> None:
         self.lookup_traces.append(trace)
         del self.lookup_traces[:-1000]
-        log.info("[%s] LOOKUP %s target=%s found=%s rpc=%d iter=%d timeouts=%d "
-                 "errors=%d %.1f ms (%s)", self.cfg.name, trace["lookup_id"],
-                 trace["target"][:8], trace["result"]["found"], trace["rpc_count"],
+        found = trace.get("value", trace["result"])["found"]
+        log.info("[%s] LOOKUP[%s] %s target=%s found=%s rpc=%d iter=%d timeouts=%d "
+                 "errors=%d %.1f ms (%s)", self.cfg.name, trace.get("kind", "find_node"),
+                 trace["lookup_id"], trace["target"][:8], found, trace["rpc_count"],
                  trace["iteration_count"], trace["timeouts"], trace["errors"],
                  trace["duration_ms"], trace["termination"])
         if self.cfg.trace_lookups:
