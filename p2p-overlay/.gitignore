@@ -6,6 +6,11 @@ state/
 runs/
 *.key
 
+# Локальная переписка и трассы отдельных узлов
+messages.sqlite3*
+tunnels.jsonl
+inner.jsonl
+
 # Локальные сертификаты стенда
 *.crt
 *.crt.tmp

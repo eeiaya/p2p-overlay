@@ -1,0 +1,8 @@
+[node]
+name = "relay1"
+host = "127.0.0.1"
+port = 9411
+state_dir = "state/chat/relay1"
+
+[bootstrap]
+seeds = []

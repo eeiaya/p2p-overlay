@@ -1,6 +1,8 @@
 """Загрузка конфигурации узла из TOML (stdlib tomllib, без зависимостей)."""
 from __future__ import annotations
 
+import ipaddress
+import math
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -58,7 +60,28 @@ class Config:
     alias: str = ""                   # псевдоним для публикации ("" — без псевдонима)
     persist_store: bool = True        # хранить записи в state_dir/store.json
 
+    # --- туннель и текстовые сообщения (этап 5) ---
+    relay_count: int = 2
+    max_hops: int = 5                  # число рёбер, включая последний участок
+    tunnel_ttl: float = 120.0
+    tunnel_timeout: float = 3.0
+    heartbeat_interval: float = 5.0
+    tunnel_attempts: int = 5
+    max_message_bytes: int = 16_384
+    tunnel_networks: tuple[str, ...] = ("127.0.0.0/8", "::1/128")
+
     def __post_init__(self) -> None:
+        if not self.tunnel_networks or isinstance(self.tunnel_networks, str):
+            raise ValueError("tunnel.networks must be a non-empty list of subnets")
+        for subnet in self.tunnel_networks:
+            ipaddress.ip_network(subnet)
+        if not 2 <= self.relay_count < self.max_hops <= 12:
+            raise ValueError("need 2 <= relay_count < max_hops <= 12")
+        for value in (self.tunnel_ttl, self.tunnel_timeout, self.heartbeat_interval):
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError("tunnel timeouts must be positive and finite")
+        if not 1 <= self.tunnel_attempts <= 32 or not 1 <= self.max_message_bytes <= 48 * 1024:
+            raise ValueError("invalid tunnel_attempts or max_message_bytes")
         if not 0 < self.max_frame_payload <= HARD_MAX_FRAME_PAYLOAD:
             raise ValueError(
                 f"max_frame_payload must be in 1..{HARD_MAX_FRAME_PAYLOAD}"
@@ -99,6 +122,7 @@ def load_config(path: str | Path) -> Config:
     boot = raw.get("bootstrap", {})
     out = raw.get("output", {})
     rec = raw.get("records", {})
+    tun = raw.get("tunnel", {})
     d = Config()
     return Config(
         name=node.get("name", d.name),
@@ -137,4 +161,12 @@ def load_config(path: str | Path) -> Config:
         publish_self=bool(rec.get("publish_self", d.publish_self)),
         alias=str(rec.get("alias", d.alias)),
         persist_store=bool(rec.get("persist_store", d.persist_store)),
+        relay_count=int(tun.get("relay_count", d.relay_count)),
+        max_hops=int(tun.get("max_hops", d.max_hops)),
+        tunnel_ttl=float(tun.get("ttl", d.tunnel_ttl)),
+        tunnel_timeout=float(tun.get("timeout", d.tunnel_timeout)),
+        heartbeat_interval=float(tun.get("heartbeat_interval", d.heartbeat_interval)),
+        tunnel_attempts=int(tun.get("attempts", d.tunnel_attempts)),
+        max_message_bytes=int(tun.get("max_message_bytes", d.max_message_bytes)),
+        tunnel_networks=tuple(tun.get("networks", d.tunnel_networks)),
     )

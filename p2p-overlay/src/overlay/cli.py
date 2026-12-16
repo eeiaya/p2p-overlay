@@ -16,8 +16,12 @@ import dataclasses
 import json
 import logging
 import sys
+from pathlib import Path
 
 from .config import load_config, parse_addr
+from .app.console import console
+from .app.messages import History
+from .tunnel.route import TunnelError
 from .dht.ids import check_bits
 from .node import BootstrapError, Node
 from .security.tls import AuthenticationError
@@ -27,6 +31,9 @@ log = logging.getLogger("overlay.cli")
 
 async def amain(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
+    if getattr(args, "history", False):
+        print(json.dumps(History(Path(cfg.state_dir)).read(), indent=2, ensure_ascii=False))
+        return 0
     if args.bootstrap:
         cfg = dataclasses.replace(
             cfg, seeds=tuple(parse_addr(a) for a in args.bootstrap))
@@ -72,6 +79,20 @@ async def amain(args: argparse.Namespace) -> int:
                            ("lookup_id", "rpc_count", "iteration_count",
                             "timeouts", "errors")}}))
             code = code or (0 if res.record else 2)
+        if getattr(args, "send_to", None):
+            try:
+                result = await node.send_message(args.send_to, args.message)
+                print(json.dumps(result, indent=2))
+                return 0
+            except (TunnelError, ValueError) as exc:
+                log.error("send failed: %s", exc)
+                return 2
+        if getattr(args, "console", False):
+            if cfg.publish_self:
+                await node.publish_self()
+            node.start_background()
+            await console(node)
+            return 0
         # Очистка по TTL нужна КАЖДОМУ узлу-хранителю, а не только публикующему;
         # переопубликование внутри включается только при publish_self.
         node.start_background()
@@ -99,7 +120,14 @@ def main() -> None:
     p.add_argument("--find-alias", metavar="NAME")
     p.add_argument("--run-for", type=float, default=None, metavar="SECONDS")
     p.add_argument("--log-level", default="INFO")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--console", action="store_true", help="интерактивная консоль")
+    mode.add_argument("--history", action="store_true", help="прочитать историю без запуска сети")
+    mode.add_argument("--send-to", metavar="NODEID_OR_ALIAS")
+    p.add_argument("--message", metavar="TEXT")
     args = p.parse_args()
+    if (args.send_to is None) != (args.message is None):
+        p.error("--send-to и --message используются вместе")
     logging.basicConfig(level=args.log_level,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     try:

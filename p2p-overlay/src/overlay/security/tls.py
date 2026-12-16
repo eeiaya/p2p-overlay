@@ -73,7 +73,7 @@ class Session:
 
 
 class TLSContexts:
-    def __init__(self, cfg: Config) -> None:
+    def __init__(self, cfg: Config, *, alpn: str = ALPN) -> None:
         state = Path(cfg.state_dir)
         cert, key, ca = state / CERT_FILE, state / KEY_FILE, state / CA_FILE
         if not all(p.is_file() for p in (cert, key, ca)):
@@ -100,7 +100,7 @@ class TLSContexts:
             ctx.verify_mode = ssl.CERT_REQUIRED
             ctx.load_verify_locations(cafile=str(ca))
             ctx.load_cert_chain(certfile=str(cert), keyfile=str(key))
-            ctx.set_alpn_protocols([ALPN])
+            ctx.set_alpn_protocols([alpn])
             ctx.options |= ssl.OP_NO_TICKET
         self.client.check_hostname = True
         self.client.hostname_checks_common_name = False

@@ -45,3 +45,13 @@ maintenance_interval = 5.0
 publish_self = false           # true: публиковать собственную запись
 alias = ""                     # например "alice"
 persist_store = true           # state_dir/store.json
+
+[tunnel]
+relay_count = 2         # промежуточные узлы
+max_hops = 5            # максимум рёбер маршрута
+ttl = 120.0             # срок жизни туннеля, с
+timeout = 3.0           # ожидание ответа на запрос, с
+heartbeat_interval = 5.0
+attempts = 5
+max_message_bytes = 16384
+networks = ["127.0.0.0/8", "::1/128"]

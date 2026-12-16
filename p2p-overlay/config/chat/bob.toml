@@ -1,0 +1,12 @@
+[node]
+name = "bob"
+host = "127.0.0.1"
+port = 9414
+state_dir = "state/chat/bob"
+
+[bootstrap]
+seeds = ["127.0.0.1:9411"]
+
+[records]
+alias = "bob"
+publish_self = true

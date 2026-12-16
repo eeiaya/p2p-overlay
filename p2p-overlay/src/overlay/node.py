@@ -29,6 +29,8 @@ from .security.tls import AuthenticationError
 from .transport.connection import Connection, ConnectionClosed, RequestTimeout
 from .transport.endpoint import Endpoint
 from .transport.framing import Frame
+from .tunnel.manager import TunnelManager
+from .tunnel.router import TUNNEL_REQUESTS
 
 log = logging.getLogger("overlay.node")
 
@@ -93,6 +95,7 @@ class Node:
         self.identity = identity
         self.table = RoutingTable(identity.node_id, cfg.k_bucket_size, cfg.node_id_bits)
         self._endpoint.tls.local.check(identity.node_id, identity.public_key)
+        self.tunnels = TunnelManager(self)
         self._pool: dict[tuple[str, int], Connection] = {}
         self._pool_locks: dict[tuple[str, int], asyncio.Lock] = {}
         self._tasks: set[asyncio.Task] = set()
@@ -130,6 +133,7 @@ class Node:
     # --- жизненный цикл ---------------------------------------------------
     async def start(self) -> None:
         await self._endpoint.start()
+        self.tunnels.start()
         log.info("[%s] node_id=%s", self.cfg.name, self.identity.node_id.hex()[:16])
         self._schedule_dump()
 
@@ -144,6 +148,7 @@ class Node:
         await asyncio.gather(*tasks, return_exceptions=True)
         self._tasks.clear()
         self.dump_routing_table()
+        await self.tunnels.stop()
         await self._endpoint.stop()
         self._pool.clear()
 
@@ -154,6 +159,10 @@ class Node:
 
     # --- обработка входящих запросов ---------------------------------------
     async def _handle(self, conn: Connection, frame: Frame) -> Frame | None:
+        if frame.type in TUNNEL_REQUESTS:
+            return await self.tunnels.handle(conn, frame)
+        if frame.type in (MsgType.APP_MESSAGE, MsgType.APP_ACK):
+            return self._error(frame, "application frames require a tunnel")
         self.metrics["rpc_received"] += 1
         try:
             if frame.type == MsgType.PING:
@@ -652,6 +661,22 @@ class Node:
     async def resolve_alias(self, alias: str) -> FindValueResult:
         return await self.find_value(
             dht_key_for_alias(normalize_alias(alias), self.cfg.node_id_bits))
+
+    # --- туннели и сообщения (этап 5) ---
+    async def build_tunnel(self, destination: bytes | str) -> dict:
+        return await self.tunnels.build(destination)
+
+    async def send_via_tunnel(self, tunnel_id: str, text: str) -> dict:
+        return await self.tunnels.send(None, text, tunnel_id=tunnel_id)
+
+    async def send_message(self, destination: bytes | str, text: str) -> dict:
+        return await self.tunnels.send(destination, text)
+
+    async def close_tunnel(self, tunnel_id: str) -> None:
+        await self.tunnels.close(tunnel_id)
+
+    def message_history(self, limit: int = 100) -> list[dict]:
+        return self.tunnels.history.read(limit)
 
     # --- экспорт и трассы ------------------------------------------------------------
     def dump_routing_table(self, path: str | Path | None = None) -> None:
