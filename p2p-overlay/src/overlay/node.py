@@ -1,4 +1,4 @@
-"""Узел этапа 2: идентичность, таблица маршрутизации, PING/FIND_NODE, lookup, bootstrap."""
+"""Узел Kademlia с подписанными записями и взаимной аутентификацией TLS 1.3."""
 from __future__ import annotations
 
 import asyncio
@@ -25,6 +25,7 @@ from .protocol.messages import Flags, MsgType
 from .protocol.wire import (
     WireError, contact_to_wire, decode_body, encode_body, parse_contact, parse_target,
 )
+from .security.tls import AuthenticationError
 from .transport.connection import Connection, ConnectionClosed, RequestTimeout
 from .transport.endpoint import Endpoint
 from .transport.framing import Frame
@@ -82,13 +83,16 @@ class Node:
                  clock: Callable[[], float] | None = None) -> None:
         self.cfg = cfg
         self.clock = clock or time.time      # подменяется в тестах (управляемое время)
+        # До загрузки ключа проверяем комплект. Потеря ключа не создаёт новую
+        # идентичность под оставшимся старым сертификатом.
+        self._endpoint = Endpoint(cfg, self._handle, name=cfg.name)
         if identity is None:
             identity = Identity.load_or_create(cfg.state_dir, cfg.node_id_bits)
         elif identity.id_bits != cfg.node_id_bits:
             raise ValueError("identity id_bits differs from config")
         self.identity = identity
         self.table = RoutingTable(identity.node_id, cfg.k_bucket_size, cfg.node_id_bits)
-        self._endpoint = Endpoint(cfg, self._handle, name=cfg.name)
+        self._endpoint.tls.local.check(identity.node_id, identity.public_key)
         self._pool: dict[tuple[str, int], Connection] = {}
         self._pool_locks: dict[tuple[str, int], asyncio.Lock] = {}
         self._tasks: set[asyncio.Task] = set()
@@ -168,6 +172,10 @@ class Node:
 
     def _sender(self, conn: Connection, body: dict) -> Contact:
         c = parse_contact(body.get("sender"), self.cfg.node_id_bits)
+        try:
+            conn.session.peer.check(c.node_id, c.public_key, c.port)
+        except AuthenticationError as exc:
+            raise WireError("sender does not match TLS peer") from exc
         # Адрес берём из реального соединения; порт — заявленный порт сервера.
         return replace(c, host=conn.peer_host or c.host)
 
@@ -233,29 +241,36 @@ class Node:
                      flags=Flags.RESPONSE | Flags.ERROR, version=self.cfg.version)
 
     # --- исходящие RPC -------------------------------------------------------
-    async def _connection_to(self, host: str, port: int) -> Connection:
+    async def _connection_to(self, host: str, port: int,
+                             expected: Contact | None = None) -> Connection:
         key = (host, port)
         lock = self._pool_locks.setdefault(key, asyncio.Lock())
         async with lock:
             conn = self._pool.get(key)
             if conn is None or conn.closed:
-                conn = await self._endpoint.connect(host, port)
+                conn = await self._endpoint.connect(
+                    host, port, expected_id=expected.node_id if expected else None,
+                    expected_key=expected.public_key if expected else None)
                 self._pool[key] = conn
+            elif expected:
+                # Один адрес может встретиться в нескольких ответах FIND_NODE.
+                conn.session.peer.check(expected.node_id, expected.public_key, port)
             return conn
 
     async def _rpc(self, host: str, port: int, msg_type: MsgType, body: dict,
-                   expect: MsgType) -> tuple[dict, float]:
+                   expect: MsgType, expected: Contact | None = None) -> tuple[dict, float]:
         name = msg_type.name.replace("_REQUEST", "")
         t0 = time.perf_counter()
         self.metrics["rpc_sent"] += 1
         try:
-            conn = await self._connection_to(host, port)
+            conn = await self._connection_to(host, port, expected)
             frame = await conn.request(msg_type, encode_body(body))
             if frame.flags & Flags.ERROR:
                 raise RpcError(f"peer error: {frame.payload[:80]!r}")
             if frame.type != expect:
                 raise RpcError(f"unexpected response type {frame.type}")
             resp = decode_body(frame.payload)
+            self._sender(conn, resp)  # проверяем также PONG от нового bootstrap-узла
         except (RequestTimeout, asyncio.TimeoutError) as exc:
             self._rpc_failed(name, host, port, "timeout")
             raise RpcTimeout(f"{name} to {host}:{port} timed out") from exc
@@ -300,7 +315,7 @@ class Node:
         body = {"sender": contact_to_wire(self.self_contact), "target": target.hex()}
         resp, _ = await self._rpc(contact.host, contact.port,
                                   MsgType.FIND_NODE_REQUEST, body,
-                                  MsgType.FIND_NODE_RESPONSE)
+                                  MsgType.FIND_NODE_RESPONSE, contact)
         self._remote_contact(resp, contact.host, contact.port, contact.node_id)
         contacts, invalid = self._parse_contacts(resp.get("contacts"))
         self._observe_soon(contact)
@@ -413,7 +428,7 @@ class Node:
         body = {"sender": contact_to_wire(self.self_contact)}
         try:
             resp, _ = await self._rpc(contact.host, contact.port, MsgType.PING,
-                                      body, MsgType.PONG)
+                                      body, MsgType.PONG, contact)
             self._remote_contact(resp, contact.host, contact.port, contact.node_id)
         except RpcError:
             return False
@@ -456,7 +471,7 @@ class Node:
         body = {"sender": contact_to_wire(self.self_contact), "key": key.hex(),
                 "record": record.to_wire()}
         resp, _ = await self._rpc(contact.host, contact.port, MsgType.STORE_REQUEST,
-                                  body, MsgType.STORE_RESPONSE)
+                                  body, MsgType.STORE_RESPONSE, contact)
         self._remote_contact(resp, contact.host, contact.port, contact.node_id)
         status, reason = resp.get("status"), resp.get("reason", "")
         if status not in ("stored", "duplicate", "rejected") or not isinstance(reason, str):
@@ -583,7 +598,7 @@ class Node:
         try:
             resp, _ = await self._rpc(contact.host, contact.port,
                                       MsgType.FIND_VALUE_REQUEST, body,
-                                      MsgType.FIND_VALUE_RESPONSE)
+                                      MsgType.FIND_VALUE_RESPONSE, contact)
         except RpcTimeout as exc:
             raise asyncio.TimeoutError(str(exc)) from exc
         self._remote_contact(resp, contact.host, contact.port, contact.node_id)

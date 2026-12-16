@@ -27,6 +27,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
+from overlay.config import load_config
+from overlay.security.pki import LabCA
 from overlay.dht.ids import dht_key_for_alias, dht_key_for_node  # noqa: E402
 
 TTL = 20
@@ -91,6 +93,7 @@ def main() -> int:
 
     out = ROOT / "runs" / f"storage_{time.strftime('%Y%m%d_%H%M%S')}"
     out.mkdir(parents=True)
+    ca = LabCA()
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     port = lambda i: args.base_port + i - 1                        # noqa: E731
     py = [sys.executable, "-m", "overlay.cli"]
@@ -103,6 +106,7 @@ def main() -> int:
         (d / "state").mkdir(parents=True)
         cfg = d / "node.toml"
         cfg.write_text(toml_for(name, port(i), d / "state", seeds, publish))
+        ca.issue(load_config(cfg))
         states[name] = d / "state"
         return cfg, d
 

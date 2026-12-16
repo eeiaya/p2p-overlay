@@ -20,6 +20,7 @@ import sys
 from .config import load_config, parse_addr
 from .dht.ids import check_bits
 from .node import BootstrapError, Node
+from .security.tls import AuthenticationError
 
 log = logging.getLogger("overlay.cli")
 
@@ -103,6 +104,9 @@ def main() -> None:
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     try:
         sys.exit(asyncio.run(amain(args)))
+    except AuthenticationError as exc:
+        log.error("TLS: %s", exc)
+        sys.exit(1)
     except KeyboardInterrupt:
         pass
 

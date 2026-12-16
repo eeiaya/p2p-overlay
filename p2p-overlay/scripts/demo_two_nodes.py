@@ -13,10 +13,17 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+from overlay.config import load_config
+from overlay.security.pki import prepare_group
+
 env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
 logs = ROOT / "logs"
 logs.mkdir(exist_ok=True)
 
+# В обоих процессах пути state_dir отсчитываются от ROOT.
+os.chdir(ROOT)
+prepare_group([load_config(f"config/node{i}.toml") for i in (1, 2)])
 py = [sys.executable, "-m", "overlay.cli"]
 with open(logs / "node1.log", "w") as l1, open(logs / "node2.log", "w") as l2:
     n1 = subprocess.Popen(py + ["--config", "config/node1.toml"],

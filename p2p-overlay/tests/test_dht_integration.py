@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from overlay.config import Config
+from overlay.security.pki import LabCA
 from overlay.dht.contact import Contact
 from overlay.dht.ids import bucket_index, xor_distance
 from overlay.identity.identity import Identity
@@ -18,6 +19,7 @@ from overlay.transport.framing import Frame
 
 class Base(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.ca = LabCA()
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.nodes: list[Node] = []
@@ -32,9 +34,13 @@ class Base(unittest.IsolatedAsyncioTestCase):
                     state_dir=str(self.tmp / name), request_timeout=1.0,
                     connect_timeout=1.0, dump_table=False, trace_lookups=False)
         base.update(kw)
-        return Config(**base)
+        cfg = Config(**base)
+        self.ca.issue(cfg)
+        return cfg
 
     async def spawn(self, name, identity=None, node_cls=Node, **kw) -> Node:
+        if identity is not None:  # фиксированные ключи сценария LRU
+            identity._save(self.tmp / name / "identity.key")
         node = node_cls(self.cfg(name, **kw), identity)
         await node.start()
         self.nodes.append(node)

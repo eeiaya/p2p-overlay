@@ -23,6 +23,10 @@ class FramingError(Exception):
     """Базовая ошибка кадрирования: поток после неё считается неисправным."""
 
 
+class ReplayError(FramingError):
+    """Нарушена привязка кадра к сеансу или порядок передачи."""
+
+
 class UnsupportedVersion(FramingError):
     pass
 
@@ -85,7 +89,10 @@ class FrameDecoder:
     верхний уровень (ответить ERROR и продолжить работу).
     """
 
-    def __init__(self, max_payload: int = 65_536, version: int = 1) -> None:
+    def __init__(self, max_payload: int = 65_536, version: int = 1, *,
+                 session_id: bytes | None = None) -> None:
+        self._session_id = session_id
+        self._next_seq = 0
         self._max_payload = max_payload
         self._version = version
         self._buf = bytearray()
@@ -105,11 +112,21 @@ class FrameDecoder:
         frames: list[Frame] = []
         while True:
             if self._header is None:
-                if len(self._buf) < HEADER_SIZE:
+                # В защищённом потоке перед обычным кадром идёт префикс сеанса.
+                offset = 0
+                if self._session_id is not None:
+                    offset = len(self._session_id) + 8
+                    if len(self._buf) < offset:
+                        break
+                    if self._buf[:offset - 8] != self._session_id:
+                        raise ReplayError("wrong session_id")
+                    if struct.unpack_from("!Q", self._buf, offset - 8)[0] != self._next_seq:
+                        raise ReplayError("unexpected sequence number")
+                if len(self._buf) < offset + HEADER_SIZE:
                     break
-                version, ftype, flags, rid, length = struct.unpack(
-                    HEADER_FORMAT, bytes(self._buf[:HEADER_SIZE])
-                )
+                version, ftype, flags, rid, length = struct.unpack_from(
+                    HEADER_FORMAT, self._buf, offset)
+                self._next_seq += 1
                 # Проверки выполняются до того, как мы начнём ждать payload.
                 if version != self._version:
                     raise UnsupportedVersion(f"unsupported version {version}")
@@ -117,7 +134,7 @@ class FrameDecoder:
                     raise FrameTooLarge(
                         f"declared payload {length} exceeds limit {self._max_payload}"
                     )
-                del self._buf[:HEADER_SIZE]
+                del self._buf[:offset + HEADER_SIZE]
                 self._header = (version, ftype, flags, rid, length)
             version, ftype, flags, rid, length = self._header
             if len(self._buf) < length:

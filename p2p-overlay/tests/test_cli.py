@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 
 from overlay.cli import amain
+from overlay.config import load_config
+from overlay.security.pki import LabCA
 from overlay.dht.ids import dht_key_for_node
 from overlay.dht.record import NodeRecord
 from overlay.identity.identity import Identity
@@ -35,6 +37,7 @@ ttl = 1
 maintenance_interval = 0.2
 publish_self = false
 ''')
+            LabCA().issue(load_config(cfg))
             ns = argparse.Namespace(config=str(cfg), bootstrap=None, ping=None, count=1,
                                     lookup=None, publish=False, alias=None,
                                     find_record=None, find_alias=None, run_for=2.6)

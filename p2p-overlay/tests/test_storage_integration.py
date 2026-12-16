@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from overlay.config import Config
+from overlay.security.pki import LabCA
 from overlay.dht.ids import dht_key_for_alias, dht_key_for_node, xor_distance
 from overlay.dht.record import NodeRecord
 from overlay.node import Node
@@ -30,6 +31,7 @@ class FakeClock:
 
 class Base(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.ca = LabCA()
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.clock = FakeClock()
@@ -45,7 +47,9 @@ class Base(unittest.IsolatedAsyncioTestCase):
                     request_timeout=1.0, connect_timeout=1.0, dump_table=False,
                     trace_lookups=False, record_ttl=60)
         base.update(kw)
-        return Config(**base)
+        cfg = Config(**base)
+        self.ca.issue(cfg)
+        return cfg
 
     async def spawn(self, name, node_cls=Node, **kw) -> Node:
         node = node_cls(self.cfg(name, **kw), None, self.clock)

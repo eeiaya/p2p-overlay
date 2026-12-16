@@ -25,6 +25,9 @@ from contextlib import ExitStack
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+from overlay.config import load_config
+from overlay.security.pki import LabCA
 
 
 def toml_for(name: str, port: int, state: Path, seeds: list[str], k: int) -> str:
@@ -76,6 +79,7 @@ def main() -> int:
     port = lambda i: args.base_port + i - 1                       # noqa: E731
     out = ROOT / "runs" / f"{args.scheme}_{time.strftime('%Y%m%d_%H%M%S')}"
     out.mkdir(parents=True)
+    ca = LabCA()
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     plan = bootstrap_plan(args.scheme, n, port)
 
@@ -84,6 +88,7 @@ def main() -> int:
         (d / "state").mkdir(parents=True)
         cfg = d / "node.toml"
         cfg.write_text(toml_for(name, port(i), d / "state", seeds, args.k))
+        ca.issue(load_config(cfg))
         log = stack.enter_context(open(d / "node.log", "w", encoding="utf-8"))
         return subprocess.Popen(
             [sys.executable, "-m", "overlay.cli", "--config", str(cfg), *extra],

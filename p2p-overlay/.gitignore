@@ -5,3 +5,9 @@ logs/
 state/
 runs/
 *.key
+
+# Локальные сертификаты стенда
+*.crt
+*.crt.tmp
+*.pem
+*.keylog

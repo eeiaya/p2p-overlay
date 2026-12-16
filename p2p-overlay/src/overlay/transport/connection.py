@@ -7,15 +7,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import ssl
+import struct
 from typing import Awaitable, Callable, Optional
 
 from ..config import Config
 from ..protocol.messages import KNOWN_TYPES, Flags, MsgType
+from ..security.replay import RecentRequests
+from ..security.tls import Session
 from .framing import (
     Frame,
     FrameDecoder,
     FramingError,
     encode_frame,
+    new_request_id,
 )
 
 log = logging.getLogger("overlay.conn")
@@ -39,6 +44,9 @@ class Connection:
         cfg: Config,
         handler: Handler | None = None,
         label: str = "",
+        *,
+        session: Session,
+        requests: RecentRequests,
     ) -> None:
         self._reader = reader
         self._writer = writer
@@ -47,12 +55,17 @@ class Connection:
         peer = writer.get_extra_info("peername")
         self.peer_host: str | None = peer[0] if peer else None
         self.label = label or str(peer)
-        self._decoder = FrameDecoder(cfg.max_frame_payload, cfg.version)
+        self.session = session
+        self._recent = requests
+        self._send_seq = 0
+        self._decoder = FrameDecoder(cfg.max_frame_payload, cfg.version,
+                                     session_id=session.session_id)
         self._pending: dict[bytes, asyncio.Future[Frame]] = {}
         self._write_lock = asyncio.Lock()
         self._task: asyncio.Task | None = None
         self._closed = asyncio.Event()
         self.close_reason: str | None = None
+        self.tls_failed = False
 
     # --- жизненный цикл ---------------------------------------------------
     def start(self) -> None:
@@ -98,14 +111,23 @@ class Connection:
             raise ConnectionClosed(self.close_reason or "closed")
         data = encode_frame(frame, self._cfg.max_frame_payload)
         async with self._write_lock:
-            self._writer.write(data)
+            if self.closed or self._send_seq >= 1 << 64:
+                self._shutdown("closed or sequence exhausted")
+                raise ConnectionClosed(self.close_reason)
+            prefix = self.session.session_id + struct.pack("!Q", self._send_seq)
+            self._writer.write(prefix + data)
+            self._send_seq += 1
             await self._writer.drain()
 
     async def request(
-        self, msg_type: int, payload: bytes = b"", timeout: float | None = None
+        self, msg_type: int, payload: bytes = b"", timeout: float | None = None,
+        *, request_id: bytes | None = None,
     ) -> Frame:
         """Отправить запрос и дождаться ответа с тем же request_id."""
-        frame = Frame(type=msg_type, payload=payload, version=self._cfg.version)
+        frame = Frame(type=msg_type, payload=payload, version=self._cfg.version,
+                      request_id=new_request_id() if request_id is None else request_id)
+        if frame.request_id in self._pending:
+            raise ValueError("request_id is already in flight")
         fut: asyncio.Future[Frame] = asyncio.get_running_loop().create_future()
         self._pending[frame.request_id] = fut
         try:
@@ -150,7 +172,8 @@ class Connection:
                     return
                 for frame in frames:
                     await self._dispatch(frame)
-        except (ConnectionError, OSError) as exc:
+        except OSError as exc:
+            self.tls_failed = isinstance(exc, ssl.SSLError)
             self._shutdown(f"connection error: {exc}")
         except asyncio.CancelledError:
             self._shutdown("cancelled")
@@ -167,6 +190,12 @@ class Connection:
                 )
                 return
             fut.set_result(frame)
+            return
+
+        # Дубликат не доходит до обработчика даже при новом номере кадра.
+        if not self._recent.accept(self.session.peer.public_key, frame.request_id):
+            log.warning("[%s] duplicate request rejected", self.label)
+            await self._reply_error(frame, "duplicate request_id")
             return
 
         # Запрос с неизвестным типом: границы кадра известны, соединение живёт.
