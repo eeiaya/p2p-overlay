@@ -39,6 +39,8 @@ class Config:
     alpha: int = 3
     find_node_limit: int = 0          # 0 -> равен k_bucket_size
     lookup_max_iterations: int = 20
+    probe_interval: float = 10.0
+    refresh_interval: float = 30.0
     seeds: tuple[tuple[str, int], ...] = ()
     bootstrap_retries: int = 5
     bootstrap_retry_delay: float = 0.5
@@ -71,6 +73,9 @@ class Config:
     tunnel_networks: tuple[str, ...] = ("127.0.0.0/8", "::1/128")
 
     def __post_init__(self) -> None:
+        for value in (self.probe_interval, self.refresh_interval):
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError("DHT intervals must be finite and positive")
         if not self.tunnel_networks or isinstance(self.tunnel_networks, str):
             raise ValueError("tunnel.networks must be a non-empty list of subnets")
         for subnet in self.tunnel_networks:
@@ -141,6 +146,8 @@ def load_config(path: str | Path) -> Config:
         find_node_limit=int(dht.get("find_node_limit", d.find_node_limit)),
         lookup_max_iterations=int(
             dht.get("lookup_max_iterations", d.lookup_max_iterations)),
+        probe_interval=float(dht.get("probe_interval", d.probe_interval)),
+        refresh_interval=float(dht.get("refresh_interval", d.refresh_interval)),
         seeds=tuple(parse_addr(s) for s in boot.get("seeds", [])),
         bootstrap_retries=int(boot.get("retries", d.bootstrap_retries)),
         bootstrap_retry_delay=float(boot.get("retry_delay", d.bootstrap_retry_delay)),

@@ -13,6 +13,7 @@ from typing import Callable, NamedTuple
 from .config import Config
 from .dht.contact import Contact
 from .dht.ids import dht_key_for_alias, dht_key_for_node, xor_distance
+from .dht.maintenance import RoutingMaintenance
 from .dht.lookup import LookupResult, QueryResponse, iterative_find_node
 from .dht.record import (
     KEY_MISMATCH, NodeRecord, RecordError, RecordLimits, normalize_alias,
@@ -110,6 +111,8 @@ class Node:
             Path(cfg.state_dir) / "store.json" if cfg.persist_store else None,
             cfg.max_stored_records)
         self._last_publish: float | None = None
+        self.routing = RoutingMaintenance(self)
+        self._routing_task: asyncio.Task | None = None
         self._bg_task: asyncio.Task | None = None
         dropped = self.store.load(self._validate_stored, cfg.node_id_bits)
         if dropped:
@@ -141,6 +144,8 @@ class Node:
         tasks = list(self._tasks)
         if self._dump_task:
             tasks.append(self._dump_task)
+        if self._routing_task:
+            tasks.append(self._routing_task)
         if self._bg_task:
             tasks.append(self._bg_task)
         for t in tasks:
@@ -155,7 +160,11 @@ class Node:
     async def settle(self) -> None:
         """Дождаться фоновых обновлений таблицы (нужно тестам)."""
         while self._tasks:
-            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+            pending = tuple(self._tasks)
+            await asyncio.gather(*pending, return_exceptions=True)
+            # У завершённых задач callback discard ещё может стоять в очереди.
+            # Повторный gather только готовых задач не уступает цикл событий.
+            self._tasks.difference_update(pending)
 
     # --- обработка входящих запросов ---------------------------------------
     async def _handle(self, conn: Connection, frame: Frame) -> Frame | None:
@@ -189,8 +198,11 @@ class Node:
         return replace(c, host=conn.peer_host or c.host)
 
     def _on_ping(self, conn: Connection, frame: Frame) -> Frame:
-        sender = self._sender(conn, decode_body(frame.payload))
-        self._observe_soon(sender)
+        body = decode_body(frame.payload)
+        sender = self._sender(conn, body)
+        # Проверка живости не должна запускать цепочку взаимных LRU-проверок.
+        if body.get("probe") is not True:
+            self._observe_soon(sender)
         log.info("[%s] RPC PING <- %s", self.cfg.name, sender.short())
         return self._response(frame, MsgType.PONG,
                               {"sender": contact_to_wire(self.self_contact)})
@@ -358,8 +370,7 @@ class Node:
                 raise asyncio.TimeoutError(str(exc)) from exc
 
         def on_failure(contact: Contact) -> None:
-            if self.table.remove(contact.node_id):
-                self._schedule_dump()
+            self.routing.forget(contact, "FIND_NODE")
 
         result = await iterative_find_node(
             local_id=self.identity.node_id, target=target,
@@ -425,7 +436,8 @@ class Node:
                 log.info("[%s] bucket %d full: LRU %s alive, new %s dropped",
                          self.cfg.name, idx, lru.short(), contact.short())
             else:
-                self.table.replace(lru.node_id, contact)
+                self.routing.forget(lru, "LRU_PING")
+                self.table.observe(contact)
                 log.info("[%s] bucket %d full: LRU %s dead, replaced by %s",
                          self.cfg.name, idx, lru.short(), contact.short())
                 self._schedule_dump()
@@ -434,7 +446,7 @@ class Node:
         return res.status
 
     async def _is_alive(self, contact: Contact) -> bool:
-        body = {"sender": contact_to_wire(self.self_contact)}
+        body = {"sender": contact_to_wire(self.self_contact), "probe": True}
         try:
             resp, _ = await self._rpc(contact.host, contact.port, MsgType.PING,
                                       body, MsgType.PONG, contact)
@@ -595,6 +607,8 @@ class Node:
     def start_background(self) -> None:
         if self._bg_task is None:
             self._bg_task = asyncio.create_task(self._maintenance_loop())
+            self._routing_task = asyncio.create_task(self.routing.run(),
+                                                     name=f"refresh:{self.cfg.name}")
 
     async def _maintenance_loop(self) -> None:
         while True:
@@ -629,8 +643,7 @@ class Node:
     async def find_value(self, key: bytes) -> FindValueResult:
         """Итеративный FIND_VALUE: опрашивает ближайшие узлы и выбирает лучшую запись."""
         def on_failure(contact: Contact) -> None:
-            if self.table.remove(contact.node_id):
-                self._schedule_dump()
+            self.routing.forget(contact, "FIND_VALUE")
 
         res = await iterative_find_node(
             local_id=self.identity.node_id, target=key,

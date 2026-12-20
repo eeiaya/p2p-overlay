@@ -1,0 +1,42 @@
+# Одинаковые для star и ring параметры. Служебные файлы узлов изолированы.
+[experiment]
+nodes = 20
+seed = 20261217
+repetitions = 5
+controls = 30
+warm_messages = 30
+rounds_limit = 10
+window = 0.30           # минимум между двумя контрольными снимками, секунды
+detection_limit = 15.0  # максимум ожидания очистки таблиц, секунды
+
+[dht]
+node_id_bits = 256
+k_bucket_size = 4
+alpha = 3
+find_node_limit = 4
+lookup_max_iterations = 20
+probe_interval = 0.7
+refresh_interval = 3.0
+
+[records]
+replication_factor = 3
+store_min_acks = 2
+ttl = 180
+republish_interval = 90
+
+[timeouts]
+connect = 1.0
+request = 2.0
+idle = 60.0
+frame = 5.0
+
+[protocol]
+max_frame_payload = 65536
+
+[tunnel]
+relay_count = 2
+max_hops = 5
+ttl = 120.0
+heartbeat_interval = 5.0
+timeout = 3.0
+attempts = 5

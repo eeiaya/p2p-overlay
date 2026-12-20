@@ -1,0 +1,50 @@
+{
+  "started_utc": "2026-12-17T13:50:07.358123+00:00",
+  "python": "3.12.16",
+  "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+  "marker": "STAGE4_ONLY_ONCE_42e6cd407b75",
+  "sessions": [
+    {
+      "session_id": "08b9272afb053c062597846889705a13",
+      "version": "TLSv1.3",
+      "cipher": "TLS_AES_256_GCM_SHA384"
+    },
+    {
+      "session_id": "aee2c0d6e6cff1085e55c496b809e76b",
+      "version": "TLSv1.3",
+      "cipher": "TLS_AES_256_GCM_SHA384"
+    },
+    {
+      "session_id": "608e6b1c6c88bed8c2b79b556036fa58",
+      "version": "TLSv1.3",
+      "cipher": "TLS_AES_256_GCM_SHA384"
+    }
+  ],
+  "sender": "e1c858bdc740f962b96042bc24d86fe3145ffe63639f15702546e3ab35ba085e",
+  "receiver": "909e0ff1eee1297efa0e56ec608f19f84878b5c5495819c86848865064242b2c",
+  "receiver_port": 39293,
+  "message_id": "39231094e4fe08274f4c53e39e2bcb17",
+  "ack": "APP_ACK",
+  "original_pcap_frame": 14,
+  "received_sha256": "17d9874a030bd5d24a126707b873ab065e6f0e40188880b56c921a5bb0e81ae0",
+  "same_id_current": "duplicate request_id",
+  "replay_current": {
+    "pcap_frame": 18,
+    "rejected": true,
+    "reason": "connection error: [SSL] record layer failure (_ssl.c:2581)",
+    "deliveries": 1
+  },
+  "replay_previous": {
+    "pcap_frame": 32,
+    "rejected": true,
+    "reason": "connection error: [SSL] record layer failure (_ssl.c:2581)",
+    "deliveries": 1
+  },
+  "same_id_new": "duplicate request_id",
+  "deliveries": 1,
+  "pcap_format": "LINKTYPE_WIRESHARK_UPPER_PDU (252), TLS records",
+  "pcap_frames": 49,
+  "pcap_sha256": "563f4c1ff1adc8449b07af6603ccae2973355bf60b6e88816af6ee7577cad361",
+  "plaintext_found": false,
+  "ok": true
+}

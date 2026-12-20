@@ -33,20 +33,24 @@ class Endpoint:
         self.tls = TLSContexts(cfg)
         self._handler = handler or echo_handler
         self._server: asyncio.AbstractServer | None = None
+        self._bound_port: int | None = None
         self._conns: set[Connection] = set()
         self._recent = RecentRequests()
         self._stopping = False
 
     @property
     def port(self) -> int:
-        assert self._server is not None, "endpoint is not started"
-        return self._server.sockets[0].getsockname()[1]
+        assert self._bound_port is not None, "endpoint is not started"
+        return self._bound_port
 
     async def start(self) -> None:
         self._stopping = False
         self._server = await asyncio.start_server(
             self._on_accept, self.cfg.host, self.cfg.port, ssl=self.tls.server,
             ssl_handshake_timeout=self.cfg.connect_timeout, ssl_shutdown_timeout=1.0)
+        # После server.close() список sockets пуст, но уже принятый PING
+        # ещё может формировать ответ с фактическим портом узла.
+        self._bound_port = self._server.sockets[0].getsockname()[1]
         log.info("[%s] listening on %s:%d (mTLS 1.3)", self.name, self.cfg.host, self.port)
 
     async def stop(self) -> None:

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Этап 6 · Сравнение star и ring</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f3f5;color:#162d40;font:16px/1.5 system-ui,sans-serif}
+main{width:min(1120px,94%);margin:35px auto}header,section{padding:26px 32px;background:white;border-radius:16px}
+header{background:#102e41;color:white;margin-bottom:16px}header b{font-size:12px;letter-spacing:2px;color:#7ce6ce}
+h1{font-size:clamp(23px,3vw,34px);line-height:1.2;margin:8px 0}h2{font-size:20px;margin:0 0 12px}
+p{margin:7px 0 0;color:#516475;font-size:14px}header p{color:#d5e0e6}
+.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:16px}section{padding:24px;min-width:0}
+label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+select{font:inherit;color:#134157;font-weight:650;background:#eff5f8;padding:9px 10px;width:100%;border:1px solid #c5d4de;border-radius:7px}
+.legend{display:flex;gap:25px;margin:20px 0 8px;font-size:14px}.legend b:before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;background:#057873}
+.legend b+b:before,.bar.ring{background:#c96a21}.run{display:grid;grid-template-columns:32px 1fr;align-items:center;padding:11px 0;border-top:1px solid #e6eaef}
+.run>span{color:#637784;font-size:13px}.line{display:flex;align-items:center;gap:7px;line-height:1.45;font-size:13px;font-variant-numeric:tabular-nums}
+.bar{background:#057873;border-radius:0 3px 3px 0;height:11px}table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;border-bottom:1px solid #e4e9ec;padding:10px 4px}td:first-child,th:first-child{text-align:left}
+th{font-size:12px;color:#526473}tr.selected{background:#ebf8f6;font-weight:650}
+footer{padding:12px 8px;color:#566a79;font-size:13px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}section,header{padding:16px}main{margin:14px auto}}
+@media print{body{background:white}main{margin:auto;width:100%}.bar,header{print-color-adjust:exact}section{padding:10px}}
+</style>
+<main>
+<header><b>СЕТИ И СИСТЕМЫ ПЕРЕДАЧИ ДАННЫХ &nbsp; / &nbsp; ЭТАП 6</b>
+<h1>Как сеть реагирует на отказ узла</h1>
+<p id="info"></p></header>
+<div class="grid">
+<section>
+<label for="metric">Показатель по каждому запуску, мс</label>
+<select id="metric"></select><p id="description"></p>
+<div class="legend"><b>Звезда (star)</b><b>Кольцо (ring)</b></div>
+<div id="chart" aria-live="polite"></div>
+<p id="note"></p>
+</section>
+<section>
+<h2>Медианы по всем наблюдениям</h2>
+<table><thead><tr><th>Показатель, мс</th><th>n</th><th>star</th><th>ring</th></tr></thead><tbody id="rows"></tbody></table>
+<p>В столбце n указано число наблюдений на каждую схему. В таблице учтены все наблюдения. Каждая пара полос соответствует одной группе узлов.</p>
+</section>
+</div>
+<footer>Узлы работают в отдельных процессах на одном компьютере. Звезда и кольцо задают начальные контакты. Измерения относятся к локальному стенду.</footer>
+</main>
+<script>
+const data=__DATA__;
+const by=id=>document.getElementById(id);
+const fmt=x=>x.toLocaleString("ru-RU",{minimumFractionDigits:2,maximumFractionDigits:2});
+const pairs=data.trials.length/2, menu=by('metric');
+by("info").textContent=data.nodes+" узлов  ·  "+data.trials.length+" холодных запусков  ·  сравнение двух схем bootstrap";
+for(const [k,v] of Object.entries(data.labels))menu.add(new Option(v[0], k));
+function draw(){
+ const key=menu.value, max=Math.max(...data.trials.map(t=>t[key]));
+ by("description").textContent=data.labels[key][1];
+ by("chart").innerHTML=Array.from({length:pairs},(_,i)=>{
+ const bars=data.trials.filter(t=>t.run===i+1).map(t=>'<div class="line" title="'+t.scheme+'"><div class="bar '+t.scheme+'" style="width:'+((t[key]/(max||1))*76)+'%"></div>'+fmt(t[key])+'</div>').join("");
+ return '<div class="run"><span>№'+(i+1)+'</span><div>'+bars+'</div></div>';
+ }).join("");
+ by("rows").innerHTML=Object.entries(data.labels).map(([k,v])=>{
+ const [a,b]=data.summary.filter(s=>s.key===k);
+ return '<tr class="'+(k===key?'selected':'')+'"><td>'+v[0]+'</td><td>'+a.n+'</td><td>'+fmt(a.value)+'</td><td>'+fmt(b.value)+'</td></tr>';
+ }).join("");
+ const n=data.trials.map(t=>t.observers);
+ by("note").textContent="Длина полосы отсчитывается от нуля. Отказ n00 отслеживали только узлы, в чьих таблицах был его адрес. Число наблюдателей за один запуск от "+Math.min(...n)+" до "+Math.max(...n)+".";
+}
+menu.value="seed_detection_ms";menu.onchange=draw;draw();
+</script>
+</html>
