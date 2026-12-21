@@ -1,0 +1,14 @@
+metric,unit,pairs,median_delta,min_delta,max_delta,ring_lower,equal,star_lower
+convergence_ms,мс,5,62.710581,-149.908395,308.320043,1,0,4
+lookup_ms,мс,5,-1.003,-3.3945,3.6665,3,0,2
+rpc_count,шт.,5,0.0,-1.0,0.0,1,4,0
+iterations,шт.,5,0.0,0.0,0.0,0,5,0
+success_pct,п.п.,5,0.0,0.0,0.0,0,5,0
+tunnel_build_ms,мс,5,6.455,-1.194,14.228,1,0,4
+first_message_ms,мс,5,0.367,-1.089,1.646,2,0,3
+warm_message_ms,мс,5,0.077,-0.244,0.5405,2,0,3
+recovery_ms,мс,5,8.432822,-36.490421,9.343745,2,0,3
+seed_detection_ms,мс,5,74.798315,-86.931075,138.883878,2,0,3
+seed_refresh_ms,мс,5,60.539608,-96.582277,124.726103,2,0,3
+holder_read_ms,мс,5,0.558994,-2.75602,5.781976,2,0,3
+interrupted_lookup_ms,мс,5,0.909,-4.148,13.961,2,0,3

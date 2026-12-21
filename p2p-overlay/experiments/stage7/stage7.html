@@ -1,0 +1,925 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Как схема подключения влияет на работу P2P-сети</title><style>
+*{box-sizing:border-box} body{margin:0;background:#f3f6f7;color:#152e42;font:17px/1.6 system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:32px 5% 72px} h1,h2,summary{line-height:1.2}
+h1{font-size:clamp(28px,5vw,47px);max-width:820px} h2{margin:1.5em 0 .45em}
+header{border-top:5px solid #006f70;padding-top:1em} p{max-width:80ch}
+small,caption{color:#486276} nav{display:flex;gap:24px;flex-wrap:wrap}
+a{color:#006f70;text-underline-offset:4px} summary{padding:16px;cursor:pointer;font-weight:bold}
+details{margin:.5em 0;background:white;border:1px solid #dae4e7;border-radius:8px}
+details[open] summary{color:#006f70} svg{display:block;width:100%;height:auto;min-width:640px}
+.scroll{overflow-x:auto} table{width:100%;font-size:14px;border-collapse:collapse}
+th,td{font-variant-numeric:tabular-nums;padding:.55em;text-align:right;white-space:nowrap}
+th{background:#19364a;color:white} tr{background:white;border-bottom:1px solid #e0e8ed}
+tr:nth-child(even){background:#e8eff3} th:first-child,td:first-child{text-align:left}
+.star{color:#006f70}.ring{color:#5947ae} b{font-weight:700}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(182px,1fr));gap:10px;margin:26px 0}
+.kpis div{padding:14px;background:white;border-top:2px solid #c0d3d8}
+.kpis span{display:block;font-size:21px;font-variant-numeric:tabular-nums}
+footer{overflow-wrap:anywhere;border-top:1px solid #c0d3d8;margin-top:3em;padding-top:1em}
+@media print{body{background:white;font-size:10pt}main{padding:0}nav{display:none}
+table{font-size:8pt}td,th{padding:.32em}h2{break-after:avoid}tr,details{break-inside:avoid}
+.scroll{overflow:visible}svg{min-width:0}details:not([open]){display:none}}
+</style><body><main>
+<header><small>Этап 7 · 2026-12-20 UTC · 10 запусков · 300 поисков · 300 сообщений в активной сессии</small><h1>Как схема подключения влияет на работу P2P-сети</h1></header>
+<nav><a href="#analysis">Анализ</a><a href="#charts">Графики</a><a href="#stats">Таблицы</a></nav>
+<p>Медианы в миллисекундах · <b class="star">Звезда</b> / <b class="ring">Кольцо</b></p>
+<div class="kpis">
+<div><small>Сходимость</small><span><b class="star">1311,65</b> / <b class="ring">1374,36</b></span></div>
+<div><small>Поиск</small><span><b class="star">10,67</b> / <b class="ring">9,94</b></span></div>
+<div><small>Доставка</small><span><b class="star">2,10</b> / <b class="ring">2,18</b></span></div>
+<div><small>Восстановление</small><span><b class="star">34,92</b> / <b class="ring">39,47</b></span></div>
+</div><section id="analysis">
+<h2>Условия сравнения</h2>
+<p>В 5 парах холодных запусков менялись только начальные контакты. В звезде все остальные узлы обращались к n00. В кольце каждый знал своего предшественника. IP-связность оставалась общей для всех 20 процессов. Внутри пары совпадали NodeID и план проверки сходимости. В следующей паре ключи создавались заново. Порядок запуска схем чередовался.</p>
+<p>Linux, Python 3.12.16, TCP 127.0.0.1, без netem. Размер корзины k = 4, ALPHA = 3, R = 3. В туннеле 2 ретранслятора. В тексте сначала указана звезда, затем кольцо. Разности вычислены для каждой пары как ring − star. Отрицательная разность времени означает, что кольцо быстрее.</p>
+<h2>Начальные контакты и сходимость</h2>
+<p>Общий узел входа мог ускорить обмен адресами, но одновременные подключения к нему могли создать очередь. Измерение включает запуск процессов, подключение и два последовательных раунда с успехом не ниже 95 % в каждом. Размах числа контактов за окно от 0,30 с ограничен 10 % от начального значения.</p>
+<p>Медианы сходимости составили 1311,65 и 1374,36 мс. В 4 из 5 пар время меньше у звезды, в 1 у кольца. Совпадений — 0. Медиана парных разностей равна 62,711 мс. Самый долгий старт занял 1562,07 мс (ring, пара 5). Отделить время запуска интерпретаторов от влияния схемы по этому интервалу нельзя.</p>
+<h2>Поиск в DHT</h2>
+<p>Цель отсутствовала у инициатора. Успешны 300 из 300 контрольных поисков. Медианы времени равны 10,67 и 9,94 мс, p95 — 26,10 и 24,61 мс. В 2 из 5 пар время меньше у звезды, в 3 у кольца. Совпадений — 0. Медиана парных разностей равна -1,003 мс.</p>
+<p>Из 150 запросов на схему совпали 35 пар «инициатор и цель» внутри соответствующих повторов. По мере пополнения таблиц уже известные цели исключались. Поэтому на результат влияет и состав запросов.</p>
+<p>В одной итерации параллельно выполняется до 3 RPC. Следующая итерация зависит от ответов предыдущей. Дополнительный раунд может повысить задержку даже при близком числе RPC. Разбивка по глубине поиска приведена в таблице.</p>
+<h2>Построение пути и доставка</h2>
+<p>Медианы построения туннеля равны 31,77 и 38,31 мс. После установки защищённой сессии первое сообщение получило APP_ACK за 3,24 и 3,75 мс по медиане. Для следующих 30 сообщений каждого запуска медианы по всем отправкам равны 2,10 и 2,18 мс, p95 — 3,11 и 4,75 мс.</p>
+<p>В 10 из 10 запусков первая доставка заняла больше времени, чем медиана последующих доставок в той же сессии. Рукопожатие уже завершилось до первой отправки. На время подтверждения могут влиять обработка сообщения и запись в историю. Измеряется полный путь до ответа, включая обратную передачу.</p>
+<h2>Два способа обнаружить отказ</h2>
+<p>Перед остановкой n00 его знали 19 узлов в звезде и от 13 до 15 в кольце. Медианы до удаления контакта последним наблюдателем равны 549,92 и 559,26 мс. На максимум влияют число наблюдателей и фаза их проверок с интервалом 0,70 с. Чтение после отключения одного из хранителей заняло по медиане 13,68 и 11,62 мс.</p>
+<p>После остановки ретранслятора доставка по другому пути подтверждена в 10 из 10 запусков. Медианы восстановления — 34,92 и 39,47 мс. В 3 из 5 пар время меньше у звезды, в 2 у кольца. Совпадений — 0. Медиана парных разностей равна 8,433 мс. Немедленная отправка позволяет обнаружить разрыв до плановой проверки. Время включает остановку, смену пути, сквозной TLS и ответ.</p>
+<p>Дольше всего доставка восстанавливалась в схеме star, пара 3. Исходный путь n01 / n04 / n18 / n19. После остановки n18 сообщение прошло через n01 / n04 / n10 / n19. APP_ACK получен через 69,01 мс.</p>
+<h2>Вывод и ограничения</h2>
+<p>Показатели, по которым преимущество переходило от одной схемы к другой, — холодная сходимость, поиск find_node, сообщение в активной сессии, доставка после отказа ретранслятора. Обе схемы обеспечили поиск и доставку в завершённых опытах. Схема входа задаёт начальные контакты. Дальше маршрут определяется содержимым корзин и доступностью узлов.</p>
+<p>На схему приходится 5 независимых запусков. Повторные запросы и сообщения одного запуска зависят друг от друга. Проверка останавливает серию при срыве обязательного сценария, поэтому доля успехов характеризует только принятые опыты. На одном компьютере процессы делят ресурсы. Для выводов о сети с потерями, географических задержках или другом числе узлов нужны отдельные измерения.</p>
+</section><section id="charts"><h2>Графики по измерениям</h2><p>Выберите показатель, чтобы развернуть или свернуть график.</p>
+<details open><summary>Холодная сходимость</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Холодная сходимость, мс</title><desc>Разность справа равна ring − star.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Холодная сходимость, мс</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Разность справа равна ring − star.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">500</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">1000</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">1500</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">2000</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="400.32" height="15" rx="2" fill="#006f70"/>
+<text x="514.32" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">1504,95</text>
+<rect x="106.00" y="119.00" width="360.44" height="15" rx="2" fill="#5947ae"/>
+<text x="474.44" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">1355,04</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-149,908</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="348.90" height="15" rx="2" fill="#006f70"/>
+<text x="462.90" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">1311,65</text>
+<rect x="106.00" y="182.00" width="365.58" height="15" rx="2" fill="#5947ae"/>
+<text x="479.58" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">1374,36</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+62,711</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="332.77" height="15" rx="2" fill="#006f70"/>
+<text x="446.77" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">1251,03</text>
+<rect x="106.00" y="245.00" width="360.91" height="15" rx="2" fill="#5947ae"/>
+<text x="474.91" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">1356,79</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+105,763</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="399.15" height="15" rx="2" fill="#006f70"/>
+<text x="513.15" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">1500,57</text>
+<rect x="106.00" y="308.00" width="400.07" height="15" rx="2" fill="#5947ae"/>
+<text x="514.07" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">1504,03</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+3,453</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="333.50" height="15" rx="2" fill="#006f70"/>
+<text x="447.50" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">1253,75</text>
+<rect x="106.00" y="371.00" width="415.51" height="15" rx="2" fill="#5947ae"/>
+<text x="529.51" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">1562,07</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+308,320</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>Поиск FIND_NODE</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Поиск FIND_NODE, мс</title><desc>Медианы внутри каждого запуска. Разность справа равна ring − star.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Поиск FIND_NODE, мс</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Медианы внутри каждого запуска. Разность справа равна ring − star.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">3,75</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">7,5</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">11,25</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">15</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="439.47" height="15" rx="2" fill="#006f70"/>
+<text x="553.47" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">12,39</text>
+<rect x="106.00" y="119.00" width="358.78" height="15" rx="2" fill="#5947ae"/>
+<text x="472.78" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">10,12</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-2,275</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="471.72" height="15" rx="2" fill="#006f70"/>
+<text x="585.72" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">13,30</text>
+<rect x="106.00" y="182.00" width="351.33" height="15" rx="2" fill="#5947ae"/>
+<text x="465.33" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">9,91</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-3,394</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="309.36" height="15" rx="2" fill="#006f70"/>
+<text x="423.36" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">8,72</text>
+<rect x="106.00" y="245.00" width="439.40" height="15" rx="2" fill="#5947ae"/>
+<text x="553.40" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">12,39</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+3,667</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="380.56" height="15" rx="2" fill="#006f70"/>
+<text x="494.56" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">10,73</text>
+<rect x="106.00" y="308.00" width="397.69" height="15" rx="2" fill="#5947ae"/>
+<text x="511.69" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">11,21</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+0,483</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="341.90" height="15" rx="2" fill="#006f70"/>
+<text x="455.90" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">9,64</text>
+<rect x="106.00" y="371.00" width="306.33" height="15" rx="2" fill="#5947ae"/>
+<text x="420.33" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">8,64</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-1,003</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>RPC на поиск</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>RPC на поиск, шт.</title><desc>Медианы внутри каждого запуска. Разность справа равна ring − star.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">RPC на поиск, шт.</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Медианы внутри каждого запуска. Разность справа равна ring − star.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">1,5</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">3</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">4,5</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">6</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">6,00</text>
+<rect x="106.00" y="119.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">6,00</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">6,00</text>
+<rect x="106.00" y="182.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">6,00</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">6,00</text>
+<rect x="106.00" y="245.00" width="443.33" height="15" rx="2" fill="#5947ae"/>
+<text x="557.33" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">5,00</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-1,000</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">6,00</text>
+<rect x="106.00" y="308.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">6,00</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="443.33" height="15" rx="2" fill="#006f70"/>
+<text x="557.33" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">5,00</text>
+<rect x="106.00" y="371.00" width="443.33" height="15" rx="2" fill="#5947ae"/>
+<text x="557.33" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">5,00</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>Итерации на поиск</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Итерации на поиск, шт.</title><desc>Медианы внутри каждого запуска. Разность справа равна ring − star.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Итерации на поиск, шт.</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Медианы внутри каждого запуска. Разность справа равна ring − star.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0,5</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">1</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">1,5</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">2</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">2,00</text>
+<rect x="106.00" y="119.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">2,00</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">2,00</text>
+<rect x="106.00" y="182.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">2,00</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">2,00</text>
+<rect x="106.00" y="245.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">2,00</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">2,00</text>
+<rect x="106.00" y="308.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">2,00</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">2,00</text>
+<rect x="106.00" y="371.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">2,00</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>Успешные поиски</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Успешные поиски, %</title><desc>Разность справа равна ring − star в процентных пунктах.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Успешные поиски, %</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Разность справа равна ring − star в процентных пунктах.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">25</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">50</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">75</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">100</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">100,00</text>
+<rect x="106.00" y="119.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">100,00</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">100,00</text>
+<rect x="106.00" y="182.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">100,00</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">100,00</text>
+<rect x="106.00" y="245.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">100,00</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">100,00</text>
+<rect x="106.00" y="308.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">100,00</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="532.00" height="15" rx="2" fill="#006f70"/>
+<text x="646.00" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">100,00</text>
+<rect x="106.00" y="371.00" width="532.00" height="15" rx="2" fill="#5947ae"/>
+<text x="646.00" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">100,00</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">0,000</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>Построение туннеля</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Построение туннеля, мс</title><desc>Разность справа равна ring − star.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Построение туннеля, мс</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Разность справа равна ring − star.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">12,5</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">25</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">37,5</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">50</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="338.98" height="15" rx="2" fill="#006f70"/>
+<text x="452.98" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">31,86</text>
+<rect x="106.00" y="119.00" width="407.66" height="15" rx="2" fill="#5947ae"/>
+<text x="521.66" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">38,31</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+6,455</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="332.23" height="15" rx="2" fill="#006f70"/>
+<text x="446.23" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">31,23</text>
+<rect x="106.00" y="182.00" width="344.66" height="15" rx="2" fill="#5947ae"/>
+<text x="458.66" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">32,39</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+1,168</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="338.03" height="15" rx="2" fill="#006f70"/>
+<text x="452.03" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">31,77</text>
+<rect x="106.00" y="245.00" width="325.33" height="15" rx="2" fill="#5947ae"/>
+<text x="439.33" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">30,58</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-1,194</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="349.56" height="15" rx="2" fill="#006f70"/>
+<text x="463.56" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">32,85</text>
+<rect x="106.00" y="308.00" width="500.94" height="15" rx="2" fill="#5947ae"/>
+<text x="614.94" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">47,08</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+14,228</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="318.82" height="15" rx="2" fill="#006f70"/>
+<text x="432.82" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">29,96</text>
+<rect x="106.00" y="371.00" width="417.36" height="15" rx="2" fill="#5947ae"/>
+<text x="531.36" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">39,23</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+9,262</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>Первое сообщение</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Первое сообщение, мс</title><desc>Разность справа равна ring − star.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Первое сообщение, мс</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Разность справа равна ring − star.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">1,25</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">2,5</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">3,75</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">5</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="514.66" height="15" rx="2" fill="#006f70"/>
+<text x="628.66" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">4,84</text>
+<rect x="106.00" y="119.00" width="398.79" height="15" rx="2" fill="#5947ae"/>
+<text x="512.79" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">3,75</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-1,089</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="395.81" height="15" rx="2" fill="#006f70"/>
+<text x="509.81" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">3,72</text>
+<rect x="106.00" y="182.00" width="296.96" height="15" rx="2" fill="#5947ae"/>
+<text x="410.96" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">2,79</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-0,929</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="309.41" height="15" rx="2" fill="#006f70"/>
+<text x="423.41" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">2,91</text>
+<rect x="106.00" y="245.00" width="348.46" height="15" rx="2" fill="#5947ae"/>
+<text x="462.46" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">3,27</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+0,367</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="344.84" height="15" rx="2" fill="#006f70"/>
+<text x="458.84" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">3,24</text>
+<rect x="106.00" y="308.00" width="441.24" height="15" rx="2" fill="#5947ae"/>
+<text x="555.24" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">4,15</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+0,906</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="323.03" height="15" rx="2" fill="#006f70"/>
+<text x="437.03" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">3,04</text>
+<rect x="106.00" y="371.00" width="498.16" height="15" rx="2" fill="#5947ae"/>
+<text x="612.16" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">4,68</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+1,646</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>Сообщение в активной сессии</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Сообщение в активной сессии, мс</title><desc>Медианы внутри каждого запуска. Разность справа равна ring − star.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Сообщение в активной сессии, мс</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Медианы внутри каждого запуска. Разность справа равна ring − star.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0,75</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">1,5</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">2,25</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">3</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="364.24" height="15" rx="2" fill="#006f70"/>
+<text x="478.24" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">2,05</text>
+<rect x="106.00" y="119.00" width="377.90" height="15" rx="2" fill="#5947ae"/>
+<text x="491.90" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">2,13</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+0,077</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="372.40" height="15" rx="2" fill="#006f70"/>
+<text x="486.40" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">2,10</text>
+<rect x="106.00" y="182.00" width="361.32" height="15" rx="2" fill="#5947ae"/>
+<text x="475.32" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">2,04</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-0,062</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="364.07" height="15" rx="2" fill="#006f70"/>
+<text x="478.07" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">2,05</text>
+<rect x="106.00" y="245.00" width="320.80" height="15" rx="2" fill="#5947ae"/>
+<text x="434.80" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">1,81</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-0,244</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="395.90" height="15" rx="2" fill="#006f70"/>
+<text x="509.90" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">2,23</text>
+<rect x="106.00" y="308.00" width="484.21" height="15" rx="2" fill="#5947ae"/>
+<text x="598.21" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">2,73</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+0,498</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="381.09" height="15" rx="2" fill="#006f70"/>
+<text x="495.09" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">2,15</text>
+<rect x="106.00" y="371.00" width="476.94" height="15" rx="2" fill="#5947ae"/>
+<text x="590.94" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">2,69</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+0,540</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>Доставка после отказа ретранслятора</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Доставка после отказа ретранслятора, мс</title><desc>Разность справа равна ring − star.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Доставка после отказа ретранслятора, мс</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Разность справа равна ring − star.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">17,5</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">35</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">52,5</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">70</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="229.00" height="15" rx="2" fill="#006f70"/>
+<text x="343.00" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">30,13</text>
+<rect x="106.00" y="119.00" width="299.97" height="15" rx="2" fill="#5947ae"/>
+<text x="413.97" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">39,47</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+9,339</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="265.38" height="15" rx="2" fill="#006f70"/>
+<text x="379.38" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">34,92</text>
+<rect x="106.00" y="182.00" width="261.77" height="15" rx="2" fill="#5947ae"/>
+<text x="375.77" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">34,44</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-0,476</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="524.45" height="15" rx="2" fill="#006f70"/>
+<text x="638.45" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">69,01</text>
+<rect x="106.00" y="245.00" width="247.12" height="15" rx="2" fill="#5947ae"/>
+<text x="361.12" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">32,52</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-36,490</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="290.62" height="15" rx="2" fill="#006f70"/>
+<text x="404.62" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">38,24</text>
+<rect x="106.00" y="308.00" width="354.71" height="15" rx="2" fill="#5947ae"/>
+<text x="468.71" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">46,67</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+8,433</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="252.38" height="15" rx="2" fill="#006f70"/>
+<text x="366.38" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">33,21</text>
+<rect x="106.00" y="371.00" width="323.39" height="15" rx="2" fill="#5947ae"/>
+<text x="437.39" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">42,55</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+9,344</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>Обнаружение отказа n00</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Обнаружение отказа n00, мс</title><desc>Разность справа равна ring − star.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Обнаружение отказа n00, мс</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Разность справа равна ring − star.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">175</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">350</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">525</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">700</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="368.19" height="15" rx="2" fill="#006f70"/>
+<text x="482.19" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">484,46</text>
+<rect x="106.00" y="119.00" width="425.04" height="15" rx="2" fill="#5947ae"/>
+<text x="539.04" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">559,26</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+74,798</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="417.94" height="15" rx="2" fill="#006f70"/>
+<text x="531.94" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">549,92</text>
+<rect x="106.00" y="182.00" width="523.49" height="15" rx="2" fill="#5947ae"/>
+<text x="637.49" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">688,80</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+138,884</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="465.64" height="15" rx="2" fill="#006f70"/>
+<text x="579.64" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">612,68</text>
+<rect x="106.00" y="245.00" width="423.64" height="15" rx="2" fill="#5947ae"/>
+<text x="537.64" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">557,42</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-55,265</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="353.54" height="15" rx="2" fill="#006f70"/>
+<text x="467.54" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">465,18</text>
+<rect x="106.00" y="308.00" width="428.11" height="15" rx="2" fill="#5947ae"/>
+<text x="542.11" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">563,30</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+98,119</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="483.99" height="15" rx="2" fill="#006f70"/>
+<text x="597.99" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">636,83</text>
+<rect x="106.00" y="371.00" width="417.92" height="15" rx="2" fill="#5947ae"/>
+<text x="531.92" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">549,90</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-86,931</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>Обновление таблиц после отказа n00</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Обновление таблиц после отказа n00, мс</title><desc>Разность справа равна ring − star.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Обновление таблиц после отказа n00, мс</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Разность справа равна ring − star.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">187,5</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">375</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">562,5</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">750</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="362.55" height="15" rx="2" fill="#006f70"/>
+<text x="476.55" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">511,12</text>
+<rect x="106.00" y="119.00" width="405.50" height="15" rx="2" fill="#5947ae"/>
+<text x="519.50" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">571,66</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+60,540</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="412.19" height="15" rx="2" fill="#006f70"/>
+<text x="526.19" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">581,09</text>
+<rect x="106.00" y="182.00" width="500.66" height="15" rx="2" fill="#5947ae"/>
+<text x="614.66" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">705,82</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+124,726</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="459.53" height="15" rx="2" fill="#006f70"/>
+<text x="573.53" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">647,84</text>
+<rect x="106.00" y="245.00" width="403.33" height="15" rx="2" fill="#5947ae"/>
+<text x="517.33" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">568,61</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-79,232</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="364.63" height="15" rx="2" fill="#006f70"/>
+<text x="478.63" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">514,05</text>
+<rect x="106.00" y="308.00" width="411.13" height="15" rx="2" fill="#5947ae"/>
+<text x="525.13" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">579,59</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+65,542</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="472.10" height="15" rx="2" fill="#006f70"/>
+<text x="586.10" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">665,56</text>
+<rect x="106.00" y="371.00" width="403.59" height="15" rx="2" fill="#5947ae"/>
+<text x="517.59" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">568,98</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-96,582</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>Чтение после отказа хранителя</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Чтение после отказа хранителя, мс</title><desc>Разность справа равна ring − star.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Чтение после отказа хранителя, мс</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Разность справа равна ring − star.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">6,25</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">12,5</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">18,75</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">25</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="305.88" height="15" rx="2" fill="#006f70"/>
+<text x="419.88" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">14,37</text>
+<rect x="106.00" y="119.00" width="247.23" height="15" rx="2" fill="#5947ae"/>
+<text x="361.23" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">11,62</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-2,756</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="144.52" height="15" rx="2" fill="#006f70"/>
+<text x="258.52" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">6,79</text>
+<rect x="106.00" y="182.00" width="156.41" height="15" rx="2" fill="#5947ae"/>
+<text x="270.41" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">7,35</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+0,559</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="177.94" height="15" rx="2" fill="#006f70"/>
+<text x="291.94" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">8,36</text>
+<rect x="106.00" y="245.00" width="119.58" height="15" rx="2" fill="#5947ae"/>
+<text x="233.58" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">5,62</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-2,743</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="340.25" height="15" rx="2" fill="#006f70"/>
+<text x="454.25" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">15,99</text>
+<rect x="106.00" y="308.00" width="463.29" height="15" rx="2" fill="#5947ae"/>
+<text x="577.29" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">21,77</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+5,782</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="291.15" height="15" rx="2" fill="#006f70"/>
+<text x="405.15" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">13,68</text>
+<rect x="106.00" y="371.00" width="318.15" height="15" rx="2" fill="#5947ae"/>
+<text x="432.15" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">14,95</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+1,269</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>Поиск с отказом кандидата</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="450" viewBox="0 0 860 450" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Поиск с отказом кандидата, мс</title><desc>Разность справа равна ring − star.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="450" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Поиск с отказом кандидата, мс</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Разность справа равна ring − star.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="106.00" y1="85.00" x2="106.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="106.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="239.00" y1="85.00" x2="239.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="239.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">7,5</text>
+<line x1="372.00" y1="85.00" x2="372.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="372.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">15</text>
+<line x1="505.00" y1="85.00" x2="505.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="505.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">22,5</text>
+<line x1="638.00" y1="85.00" x2="638.00" y2="408.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="638.00" y="432.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">30</text>
+<text x="830.00" y="85.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="end">ring − star</text>
+<text x="20.00" y="121.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 1</text>
+<rect x="106.00" y="97.00" width="148.50" height="15" rx="2" fill="#006f70"/>
+<text x="262.50" y="110.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">8,37</text>
+<rect x="106.00" y="119.00" width="164.62" height="15" rx="2" fill="#5947ae"/>
+<text x="278.62" y="132.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">9,28</text>
+<text x="830.00" y="121.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+0,909</text>
+<line x1="20.00" y1="149.00" x2="838.00" y2="149.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="184.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 2</text>
+<rect x="106.00" y="160.00" width="383.50" height="15" rx="2" fill="#006f70"/>
+<text x="497.50" y="173.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">21,63</text>
+<rect x="106.00" y="182.00" width="309.94" height="15" rx="2" fill="#5947ae"/>
+<text x="423.94" y="195.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">17,48</text>
+<text x="830.00" y="184.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-4,148</text>
+<line x1="20.00" y1="212.00" x2="838.00" y2="212.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="247.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 3</text>
+<rect x="106.00" y="223.00" width="239.15" height="15" rx="2" fill="#006f70"/>
+<text x="353.15" y="236.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">13,49</text>
+<rect x="106.00" y="245.00" width="193.95" height="15" rx="2" fill="#5947ae"/>
+<text x="307.95" y="258.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">10,94</text>
+<text x="830.00" y="247.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">-2,549</text>
+<line x1="20.00" y1="275.00" x2="838.00" y2="275.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="310.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 4</text>
+<rect x="106.00" y="286.00" width="192.46" height="15" rx="2" fill="#006f70"/>
+<text x="306.46" y="299.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">10,85</text>
+<rect x="106.00" y="308.00" width="440.03" height="15" rx="2" fill="#5947ae"/>
+<text x="554.03" y="321.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">24,81</text>
+<text x="830.00" y="310.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+13,961</text>
+<line x1="20.00" y1="338.00" x2="838.00" y2="338.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="20.00" y="373.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="start">Пара 5</text>
+<rect x="106.00" y="349.00" width="280.91" height="15" rx="2" fill="#006f70"/>
+<text x="394.91" y="362.00" fill="#006f70" font-size="14" font-weight="700" text-anchor="start">15,84</text>
+<rect x="106.00" y="371.00" width="465.57" height="15" rx="2" fill="#5947ae"/>
+<text x="579.57" y="384.00" fill="#5947ae" font-size="14" font-weight="700" text-anchor="start">26,25</text>
+<text x="830.00" y="373.00" fill="#152e42" font-size="15" font-weight="700" text-anchor="end">+10,413</text>
+<line x1="20.00" y1="401.00" x2="838.00" y2="401.00" stroke="#dce6ec" stroke-width="1"/>
+</svg>
+</div></details>
+<details><summary>Поиск FIND_NODE · доля операций за указанное время</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="410" viewBox="0 0 860 410" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Поиск FIND_NODE · распределение</title><desc>Доля операций, завершившихся за указанное время. По 150 на схему.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="410" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Поиск FIND_NODE · распределение</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Доля операций, завершившихся за указанное время. По 150 на схему.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="78.00" y1="89.00" x2="78.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="78.00" y="366.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="227.00" y1="89.00" x2="227.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="227.00" y="366.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">14</text>
+<line x1="376.00" y1="89.00" x2="376.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="376.00" y="366.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">28</text>
+<line x1="525.00" y1="89.00" x2="525.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="525.00" y="366.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">42</text>
+<line x1="674.00" y1="89.00" x2="674.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="674.00" y="366.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">56</text>
+<line x1="823.00" y1="89.00" x2="823.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="823.00" y="366.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">70</text>
+<line x1="78.00" y1="342.00" x2="823.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="66.00" y="346.00" fill="#4b6477" font-size="12" font-weight="400" text-anchor="end">0%</text>
+<line x1="78.00" y1="278.75" x2="823.00" y2="278.75" stroke="#dce6ec" stroke-width="1"/>
+<text x="66.00" y="282.75" fill="#4b6477" font-size="12" font-weight="400" text-anchor="end">25%</text>
+<line x1="78.00" y1="215.50" x2="823.00" y2="215.50" stroke="#a9bccb" stroke-width="1"/>
+<text x="66.00" y="219.50" fill="#4b6477" font-size="12" font-weight="400" text-anchor="end">50%</text>
+<line x1="78.00" y1="152.25" x2="823.00" y2="152.25" stroke="#dce6ec" stroke-width="1"/>
+<text x="66.00" y="156.25" fill="#4b6477" font-size="12" font-weight="400" text-anchor="end">75%</text>
+<line x1="78.00" y1="101.65" x2="823.00" y2="101.65" stroke="#a9bccb" stroke-width="1"/>
+<text x="66.00" y="105.65" fill="#4b6477" font-size="12" font-weight="400" text-anchor="end">95%</text>
+<line x1="78.00" y1="89.00" x2="823.00" y2="89.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="66.00" y="93.00" fill="#4b6477" font-size="12" font-weight="400" text-anchor="end">100%</text>
+<path d="M78 342 H97.828 V340.313 H98.190 V338.627 H99.318 V336.940 H103.075 V335.253 H103.532 V333.567 H104.597 V331.880 H105.395 V330.193 H105.608 V328.507 H106.204 V326.820 H106.704 V325.133 H107.906 V323.447 H110.205 V321.760 H110.514 V320.073 H112.057 V318.387 H116.123 V316.700 H122.168 V315.013 H122.923 V313.327 H123.519 V311.640 H131.299 V309.953 H131.544 V308.267 H134.758 V306.580 H136.121 V304.893 H137.270 V303.207 H138.835 V301.520 H138.835 V299.833 H140.793 V298.147 H142.155 V296.460 H143.720 V294.773 H144.688 V293.087 H146.295 V291.400 H147.179 V289.713 H148.477 V288.027 H148.764 V286.340 H150.169 V284.653 H150.308 V282.967 H151.542 V281.280 H152.958 V279.593 H153.532 V277.907 H153.596 V276.220 H155.374 V274.533 H156.502 V272.847 H156.874 V271.160 H159.737 V269.473 H160.056 V267.787 H161.216 V266.100 H162.079 V264.413 H162.100 V262.727 H163.505 V261.040 H165.389 V259.353 H166.229 V257.667 H166.729 V255.980 H166.825 V254.293 H167.123 V252.607 H170.508 V250.920 H170.721 V249.233 H170.859 V247.547 H171.317 V245.860 H174.222 V244.173 H174.541 V242.487 H174.893 V240.800 H177.415 V239.113 H177.809 V237.427 H179.086 V235.740 H179.320 V234.053 H180.150 V232.367 H180.342 V230.680 H180.853 V228.993 H182.353 V227.307 H182.907 V225.620 H183.577 V223.933 H184.152 V222.247 H184.546 V220.560 H185.812 V218.873 H186.876 V217.187 H191.400 V215.500 H191.666 V213.813 H192.730 V212.127 H195.646 V210.440 H196.583 V208.753 H198.552 V207.067 H200.031 V205.380 H200.393 V203.693 H201.840 V202.007 H201.925 V200.320 H202.245 V198.633 H207.002 V196.947 H209.578 V195.260 H210.174 V193.573 H213.665 V191.887 H214.388 V190.200 H216.112 V188.513 H216.240 V186.827 H216.676 V185.140 H219.795 V183.453 H220.774 V181.767 H222.434 V180.080 H223.882 V178.393 H226.266 V176.707 H227.788 V175.020 H229.490 V173.333 H229.725 V171.647 H236.312 V169.960 H236.515 V168.273 H239.399 V166.587 H239.793 V164.900 H240.697 V163.213 H242.092 V161.527 H242.262 V159.840 H242.677 V158.153 H244.327 V156.467 H246.445 V154.780 H246.743 V153.093 H247.498 V151.407 H249.063 V149.720 H251.266 V148.033 H251.489 V146.347 H251.585 V144.660 H256.470 V142.973 H257.556 V141.287 H257.769 V139.600 H261.994 V137.913 H264.537 V136.227 H265.538 V134.540 H270.689 V132.853 H276.000 V131.167 H277.884 V129.480 H278.054 V127.793 H280.065 V126.107 H280.757 V124.420 H280.885 V122.733 H283.780 V121.047 H288.026 V119.360 H295.668 V117.673 H303.458 V115.987 H304.214 V114.300 H307.864 V112.613 H313.356 V110.927 H313.835 V109.240 H315.176 V107.553 H317.645 V105.867 H336.866 V104.180 H353.405 V102.493 H355.810 V100.807 H385.270 V99.120 H409.674 V97.433 H443.571 V95.747 H482.641 V94.060 H502.735 V92.373 H548.808 V90.687 H636.197 V89.000 H823" fill="none" stroke="#006f70" stroke-width="2.6" stroke-linejoin="round" opacity="0.88"/>
+<path d="M78 342 H95.805 V340.313 H97.413 V338.627 H97.785 V336.940 H98.104 V335.253 H98.573 V333.567 H98.934 V331.880 H100.350 V330.193 H100.499 V328.507 H100.701 V326.820 H101.106 V325.133 H101.638 V323.447 H101.797 V321.760 H104.618 V320.073 H109.822 V318.387 H109.950 V316.700 H110.493 V315.013 H111.482 V313.327 H111.621 V311.640 H112.323 V309.953 H112.845 V308.267 H113.962 V306.580 H115.431 V304.893 H118.869 V303.207 H122.923 V301.520 H124.562 V299.833 H132.044 V298.147 H134.726 V296.460 H137.536 V294.773 H137.600 V293.087 H139.186 V291.400 H141.506 V289.713 H141.964 V288.027 H142.634 V286.340 H144.177 V284.653 H145.242 V282.967 H147.157 V281.280 H148.509 V279.593 H148.722 V277.907 H149.467 V276.220 H151.308 V274.533 H155.735 V272.847 H156.161 V271.160 H158.684 V269.473 H159.833 V267.787 H160.099 V266.100 H160.791 V264.413 H162.377 V262.727 H163.111 V261.040 H163.132 V259.353 H163.441 V257.667 H165.378 V255.980 H165.910 V254.293 H166.623 V252.607 H168.092 V250.920 H169.262 V249.233 H169.795 V247.547 H170.412 V245.860 H170.423 V244.173 H170.582 V242.487 H171.934 V240.800 H172.306 V239.113 H173.190 V237.427 H173.413 V235.740 H174.062 V234.053 H174.297 V232.367 H175.286 V230.680 H179.150 V228.993 H179.171 V227.307 H180.789 V225.620 H181.151 V223.933 H181.427 V222.247 H182.289 V220.560 H182.492 V218.873 H182.864 V217.187 H183.577 V215.500 H183.992 V213.813 H185.642 V212.127 H187.749 V210.440 H188.984 V208.753 H189.675 V207.067 H189.931 V205.380 H191.868 V203.693 H192.560 V202.007 H194.412 V200.320 H194.869 V198.633 H195.625 V196.947 H197.115 V195.260 H197.402 V193.573 H199.105 V191.887 H199.808 V190.200 H204.129 V188.513 H207.673 V186.827 H208.279 V185.140 H208.886 V183.453 H212.973 V181.767 H213.164 V180.080 H213.207 V178.393 H213.707 V176.707 H218.475 V175.020 H218.624 V173.333 H222.785 V171.647 H222.956 V169.960 H223.552 V168.273 H224.882 V166.587 H225.010 V164.900 H227.149 V163.213 H227.330 V161.527 H236.568 V159.840 H238.931 V158.153 H239.175 V156.467 H240.846 V154.780 H242.102 V153.093 H243.443 V151.407 H245.040 V149.720 H245.221 V148.033 H249.861 V146.347 H249.861 V144.660 H253.064 V142.973 H253.096 V141.287 H254.650 V139.600 H255.076 V137.913 H256.023 V136.227 H256.236 V134.540 H259.461 V132.853 H263.516 V131.167 H266.698 V129.480 H282.513 V127.793 H283.695 V126.107 H287.143 V124.420 H287.334 V122.733 H288.282 V121.047 H290.825 V119.360 H292.411 V117.673 H301.979 V115.987 H303.714 V114.300 H304.629 V112.613 H307.641 V110.927 H311.919 V109.240 H312.590 V107.553 H313.303 V105.867 H324.020 V104.180 H335.674 V102.493 H339.974 V100.807 H366.751 V99.120 H396.658 V97.433 H403.246 V95.747 H411.526 V94.060 H456.609 V92.373 H469.849 V90.687 H782.749 V89.000 H823" fill="none" stroke="#5947ae" stroke-width="2.6" stroke-linejoin="round" opacity="0.88"/>
+<text x="450.00" y="395.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="middle">Время, мс</text>
+</svg>
+</div></details>
+<details><summary>Сообщение в активной сессии · доля операций за указанное время</summary><div class="scroll"><svg xmlns="http://www.w3.org/2000/svg" width="860" height="410" viewBox="0 0 860 410" role="img" font-family="DejaVu Sans, Arial, sans-serif">
+<title>Сообщение в активной сессии · распределение</title><desc>Доля операций, завершившихся за указанное время. По 150 на схему.</desc>
+<rect x="0.00" y="0.00" width="860.00" height="410" rx="2" fill="white"/>
+<text x="20.00" y="32.00" fill="#152e42" font-size="19" font-weight="700" text-anchor="start">Сообщение в активной сессии · распределение</text>
+<text x="20.00" y="57.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="start">Доля операций, завершившихся за указанное время. По 150 на схему.</text>
+<rect x="617.00" y="20.00" width="15.00" height="13" rx="2" fill="#006f70"/>
+<text x="639.00" y="32.00" fill="#006f70" font-size="15" font-weight="700" text-anchor="start">Звезда</text>
+<rect x="729.00" y="20.00" width="15.00" height="13" rx="2" fill="#5947ae"/>
+<text x="751.00" y="32.00" fill="#5947ae" font-size="15" font-weight="700" text-anchor="start">Кольцо</text>
+<line x1="78.00" y1="89.00" x2="78.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="78.00" y="366.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">0</text>
+<line x1="227.00" y1="89.00" x2="227.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="227.00" y="366.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">3</text>
+<line x1="376.00" y1="89.00" x2="376.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="376.00" y="366.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">6</text>
+<line x1="525.00" y1="89.00" x2="525.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="525.00" y="366.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">9</text>
+<line x1="674.00" y1="89.00" x2="674.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="674.00" y="366.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">12</text>
+<line x1="823.00" y1="89.00" x2="823.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="823.00" y="366.00" fill="#4b6477" font-size="13" font-weight="400" text-anchor="middle">15</text>
+<line x1="78.00" y1="342.00" x2="823.00" y2="342.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="66.00" y="346.00" fill="#4b6477" font-size="12" font-weight="400" text-anchor="end">0%</text>
+<line x1="78.00" y1="278.75" x2="823.00" y2="278.75" stroke="#dce6ec" stroke-width="1"/>
+<text x="66.00" y="282.75" fill="#4b6477" font-size="12" font-weight="400" text-anchor="end">25%</text>
+<line x1="78.00" y1="215.50" x2="823.00" y2="215.50" stroke="#a9bccb" stroke-width="1"/>
+<text x="66.00" y="219.50" fill="#4b6477" font-size="12" font-weight="400" text-anchor="end">50%</text>
+<line x1="78.00" y1="152.25" x2="823.00" y2="152.25" stroke="#dce6ec" stroke-width="1"/>
+<text x="66.00" y="156.25" fill="#4b6477" font-size="12" font-weight="400" text-anchor="end">75%</text>
+<line x1="78.00" y1="101.65" x2="823.00" y2="101.65" stroke="#a9bccb" stroke-width="1"/>
+<text x="66.00" y="105.65" fill="#4b6477" font-size="12" font-weight="400" text-anchor="end">95%</text>
+<line x1="78.00" y1="89.00" x2="823.00" y2="89.00" stroke="#dce6ec" stroke-width="1"/>
+<text x="66.00" y="93.00" fill="#4b6477" font-size="12" font-weight="400" text-anchor="end">100%</text>
+<path d="M78 342 H158.261 V340.313 H159.255 V338.627 H163.178 V336.940 H164.122 V335.253 H164.420 V333.567 H164.668 V331.880 H164.917 V330.193 H165.016 V328.507 H165.910 V326.820 H165.960 V325.133 H166.208 V323.447 H166.258 V321.760 H166.307 V320.073 H166.456 V318.387 H166.804 V316.700 H167.003 V315.013 H167.201 V313.327 H167.251 V311.640 H167.450 V309.953 H167.599 V308.267 H167.748 V306.580 H167.996 V304.893 H168.046 V303.207 H168.095 V301.520 H168.592 V299.833 H168.691 V298.147 H169.089 V296.460 H169.387 V294.773 H169.685 V293.087 H170.181 V291.400 H170.231 V289.713 H170.479 V288.027 H171.175 V286.340 H171.224 V284.653 H171.373 V282.967 H171.671 V281.280 H171.820 V279.593 H171.920 V277.907 H172.218 V276.220 H172.267 V274.533 H172.267 V272.847 H172.615 V271.160 H172.665 V269.473 H172.714 V267.787 H173.261 V266.100 H173.857 V264.413 H174.055 V262.727 H174.105 V261.040 H174.304 V259.353 H174.304 V257.667 H174.403 V255.980 H174.850 V254.293 H175.148 V252.607 H175.645 V250.920 H176.290 V249.233 H176.638 V247.547 H176.886 V245.860 H177.234 V244.173 H177.929 V242.487 H178.674 V240.800 H178.724 V239.113 H178.724 V237.427 H179.320 V235.740 H179.469 V234.053 H179.866 V232.367 H180.065 V230.680 H180.115 V228.993 H180.164 V227.307 H180.313 V225.620 H180.562 V223.933 H180.810 V222.247 H180.810 V220.560 H181.307 V218.873 H181.654 V217.187 H181.654 V215.500 H182.449 V213.813 H182.697 V212.127 H182.797 V210.440 H182.995 V208.753 H183.144 V207.067 H183.343 V205.380 H183.641 V203.693 H183.691 V202.007 H184.386 V200.320 H184.436 V198.633 H185.230 V196.947 H185.429 V195.260 H185.628 V193.573 H185.826 V191.887 H186.621 V190.200 H186.869 V188.513 H187.267 V186.827 H187.316 V185.140 H187.316 V183.453 H187.465 V181.767 H187.962 V180.080 H188.161 V178.393 H188.657 V176.707 H188.856 V175.020 H189.303 V173.333 H189.849 V171.647 H189.949 V169.960 H190.098 V168.273 H190.247 V166.587 H190.445 V164.900 H190.495 V163.213 H190.843 V161.527 H192.035 V159.840 H192.382 V158.153 H192.531 V156.467 H192.780 V154.780 H193.276 V153.093 H194.121 V151.407 H194.766 V149.720 H194.965 V148.033 H195.064 V146.347 H195.164 V144.660 H195.710 V142.973 H196.107 V141.287 H197.995 V139.600 H199.137 V137.913 H201.521 V136.227 H201.968 V134.540 H203.458 V132.853 H203.657 V131.167 H203.806 V129.480 H204.551 V127.793 H205.445 V126.107 H205.842 V124.420 H205.892 V122.733 H206.339 V121.047 H207.580 V119.360 H207.580 V117.673 H211.653 V115.987 H214.136 V114.300 H215.974 V112.613 H217.315 V110.927 H218.656 V109.240 H224.467 V107.553 H225.957 V105.867 H226.603 V104.180 H229.136 V102.493 H232.364 V100.807 H248.506 V99.120 H253.323 V97.433 H307.659 V95.747 H316.847 V94.060 H362.888 V92.373 H564.485 V90.687 H649.961 V89.000 H823" fill="none" stroke="#006f70" stroke-width="2.6" stroke-linejoin="round" opacity="0.88"/>
+<path d="M78 342 H156.722 V340.313 H158.609 V338.627 H158.957 V336.940 H160.000 V335.253 H160.198 V333.567 H160.596 V331.880 H161.291 V330.193 H162.086 V328.507 H162.135 V326.820 H162.135 V325.133 H162.632 V323.447 H162.731 V321.760 H162.831 V320.073 H164.023 V318.387 H164.072 V316.700 H164.966 V315.013 H165.215 V313.327 H165.364 V311.640 H165.761 V309.953 H166.307 V308.267 H166.804 V306.580 H167.052 V304.893 H167.201 V303.207 H167.301 V301.520 H167.450 V299.833 H167.847 V298.147 H168.244 V296.460 H168.989 V294.773 H170.281 V293.087 H170.976 V291.400 H171.671 V289.713 H171.721 V288.027 H171.969 V286.340 H172.168 V284.653 H172.218 V282.967 H172.317 V281.280 H172.714 V279.593 H173.757 V277.907 H173.906 V276.220 H173.956 V274.533 H175.297 V272.847 H175.347 V271.160 H175.396 V269.473 H175.496 V267.787 H175.545 V266.100 H175.843 V264.413 H175.943 V262.727 H175.992 V261.040 H176.390 V259.353 H176.539 V257.667 H177.184 V255.980 H177.681 V254.293 H178.426 V252.607 H179.121 V250.920 H179.171 V249.233 H179.221 V247.547 H179.221 V245.860 H179.668 V244.173 H179.767 V242.487 H179.817 V240.800 H180.562 V239.113 H181.307 V237.427 H181.952 V235.740 H182.747 V234.053 H182.797 V232.367 H183.144 V230.680 H183.889 V228.993 H184.287 V227.307 H184.485 V225.620 H184.535 V223.933 H184.684 V222.247 H184.932 V220.560 H184.982 V218.873 H185.280 V217.187 H185.578 V215.500 H186.621 V213.813 H186.770 V212.127 H187.316 V210.440 H187.465 V208.753 H187.515 V207.067 H188.061 V205.380 H189.700 V203.693 H189.899 V202.007 H190.197 V200.320 H190.346 V198.633 H190.445 V196.947 H191.141 V195.260 H191.389 V193.573 H191.439 V191.887 H192.283 V190.200 H192.283 V188.513 H193.028 V186.827 H193.177 V185.140 H193.326 V183.453 H194.270 V181.767 H195.015 V180.080 H195.462 V178.393 H195.909 V176.707 H197.051 V175.020 H197.299 V173.333 H197.349 V171.647 H197.995 V169.960 H199.336 V168.273 H199.485 V166.587 H199.634 V164.900 H203.061 V163.213 H203.458 V161.527 H205.544 V159.840 H207.332 V158.153 H207.580 V156.467 H208.574 V154.780 H210.709 V153.093 H211.554 V151.407 H211.603 V149.720 H211.603 V148.033 H215.626 V146.347 H216.421 V144.660 H217.812 V142.973 H220.345 V141.287 H222.381 V139.600 H223.027 V137.913 H223.374 V136.227 H223.970 V134.540 H225.311 V132.853 H233.407 V131.167 H236.437 V129.480 H238.026 V127.793 H243.887 V126.107 H246.072 V124.420 H248.704 V122.733 H256.800 V121.047 H260.376 V119.360 H261.469 V117.673 H262.760 V115.987 H263.704 V114.300 H270.061 V112.613 H277.312 V110.927 H284.911 V109.240 H287.196 V107.553 H298.868 V105.867 H312.824 V104.180 H313.470 V102.493 H313.668 V100.807 H315.009 V99.120 H325.092 V97.433 H331.797 V95.747 H341.134 V94.060 H354.693 V92.373 H405.601 V90.687 H411.015 V89.000 H823" fill="none" stroke="#5947ae" stroke-width="2.6" stroke-linejoin="round" opacity="0.88"/>
+<text x="450.00" y="395.00" fill="#4b6477" font-size="14" font-weight="400" text-anchor="middle">Время, мс</text>
+</svg>
+</div></details>
+</section><section id="stats">
+<h2>Распределение измерений</h2><p>Для поисков и сообщений n обозначает число операций. Для доли успехов n равно числу запусков. Прочерк означает, что при n &lt; 20 процентиль не рассчитывался. Для p95 выбрано наблюдение с рангом ⌈0,95 × n⌉ в порядке возрастания.</p><div class="scroll"><table>
+<thead><tr><th>Показатель</th><th>Схема</th><th>n</th><th>Мин.</th><th>Макс.</th><th>Медиана</th><th>Среднее</th><th>p95</th></tr></thead><tbody>
+<tr><td>Холодная сходимость, мс</td><td>Звезда</td><td>5</td><td>1251,030</td><td>1504,952</td><td>1311,647</td><td>1364,391</td><td>—</td></tr>
+<tr><td>Холодная сходимость, мс</td><td>Кольцо</td><td>5</td><td>1355,043</td><td>1562,072</td><td>1374,358</td><td>1430,459</td><td>—</td></tr>
+<tr><td>Поиск FIND_NODE, мс</td><td>Звезда</td><td>150</td><td>1,863</td><td>52,448</td><td>10,668</td><td>12,460</td><td>26,103</td></tr>
+<tr><td>Поиск FIND_NODE, мс</td><td>Кольцо</td><td>150</td><td>1,673</td><td>66,218</td><td>9,940</td><td>11,818</td><td>24,615</td></tr>
+<tr><td>RPC на поиск, шт.</td><td>Звезда</td><td>150</td><td>4,000</td><td>7,000</td><td>6,000</td><td>5,647</td><td>7,000</td></tr>
+<tr><td>RPC на поиск, шт.</td><td>Кольцо</td><td>150</td><td>4,000</td><td>7,000</td><td>6,000</td><td>5,553</td><td>7,000</td></tr>
+<tr><td>Итерации на поиск, шт.</td><td>Звезда</td><td>150</td><td>2,000</td><td>3,000</td><td>2,000</td><td>2,213</td><td>3,000</td></tr>
+<tr><td>Итерации на поиск, шт.</td><td>Кольцо</td><td>150</td><td>2,000</td><td>3,000</td><td>2,000</td><td>2,153</td><td>3,000</td></tr>
+<tr><td>Успешные поиски, %</td><td>Звезда</td><td>5</td><td>100,000</td><td>100,000</td><td>100,000</td><td>100,000</td><td>—</td></tr>
+<tr><td>Успешные поиски, %</td><td>Кольцо</td><td>5</td><td>100,000</td><td>100,000</td><td>100,000</td><td>100,000</td><td>—</td></tr>
+<tr><td>Построение туннеля, мс</td><td>Звезда</td><td>5</td><td>29,964</td><td>32,853</td><td>31,770</td><td>31,534</td><td>—</td></tr>
+<tr><td>Построение туннеля, мс</td><td>Кольцо</td><td>5</td><td>30,576</td><td>47,081</td><td>38,314</td><td>37,518</td><td>—</td></tr>
+<tr><td>Первое сообщение, мс</td><td>Звезда</td><td>5</td><td>2,908</td><td>4,837</td><td>3,241</td><td>3,548</td><td>—</td></tr>
+<tr><td>Первое сообщение, мс</td><td>Кольцо</td><td>5</td><td>2,791</td><td>4,682</td><td>3,748</td><td>3,729</td><td>—</td></tr>
+<tr><td>Сообщение в активной сессии, мс</td><td>Звезда</td><td>150</td><td>1,616</td><td>11,516</td><td>2,095</td><td>2,320</td><td>3,108</td></tr>
+<tr><td>Сообщение в активной сессии, мс</td><td>Кольцо</td><td>150</td><td>1,585</td><td>6,705</td><td>2,176</td><td>2,510</td><td>4,745</td></tr>
+<tr><td>Доставка после отказа ретранслятора, мс</td><td>Звезда</td><td>5</td><td>30,131</td><td>69,007</td><td>34,919</td><td>41,101</td><td>—</td></tr>
+<tr><td>Доставка после отказа ретранслятора, мс</td><td>Кольцо</td><td>5</td><td>32,516</td><td>46,672</td><td>39,469</td><td>39,131</td><td>—</td></tr>
+<tr><td>Обнаружение отказа n00, мс</td><td>Звезда</td><td>5</td><td>465,178</td><td>636,832</td><td>549,919</td><td>549,815</td><td>—</td></tr>
+<tr><td>Обнаружение отказа n00, мс</td><td>Кольцо</td><td>5</td><td>549,901</td><td>688,803</td><td>559,260</td><td>583,736</td><td>—</td></tr>
+<tr><td>Обновление таблиц после отказа n00, мс</td><td>Звезда</td><td>5</td><td>511,117</td><td>665,558</td><td>581,094</td><td>583,932</td><td>—</td></tr>
+<tr><td>Обновление таблиц после отказа n00, мс</td><td>Кольцо</td><td>5</td><td>568,608</td><td>705,820</td><td>571,657</td><td>598,931</td><td>—</td></tr>
+<tr><td>Чтение после отказа хранителя, мс</td><td>Звезда</td><td>5</td><td>6,791</td><td>15,989</td><td>13,682</td><td>11,840</td><td>—</td></tr>
+<tr><td>Чтение после отказа хранителя, мс</td><td>Кольцо</td><td>5</td><td>5,619</td><td>21,771</td><td>11,618</td><td>12,262</td><td>—</td></tr>
+<tr><td>Поиск с отказом кандидата, мс</td><td>Звезда</td><td>5</td><td>8,374</td><td>21,626</td><td>13,486</td><td>14,036</td><td>—</td></tr>
+<tr><td>Поиск с отказом кандидата, мс</td><td>Кольцо</td><td>5</td><td>9,283</td><td>26,254</td><td>17,478</td><td>17,753</td><td>—</td></tr>
+</tbody></table></div>
+<h2>Разности внутри пар</h2><p>Для серии операций сравниваются медианы каждого запуска. Для успешности используются проценты. Последние три столбца показывают, сколько раз значение было меньше у звезды, совпало или было меньше у кольца.</p><div class="scroll"><table>
+<thead><tr><th>Показатель</th><th>Мин. Δ</th><th>Медиана Δ</th><th>Макс. Δ</th><th>Звезда меньше</th><th>Равно</th><th>Кольцо меньше</th></tr></thead><tbody>
+<tr><td>Холодная сходимость, мс</td><td>-149,908</td><td>62,711</td><td>308,320</td><td>4</td><td>0</td><td>1</td></tr>
+<tr><td>Поиск FIND_NODE, мс</td><td>-3,394</td><td>-1,003</td><td>3,667</td><td>2</td><td>0</td><td>3</td></tr>
+<tr><td>RPC на поиск, шт.</td><td>-1,000</td><td>0,000</td><td>0,000</td><td>0</td><td>4</td><td>1</td></tr>
+<tr><td>Итерации на поиск, шт.</td><td>0,000</td><td>0,000</td><td>0,000</td><td>0</td><td>5</td><td>0</td></tr>
+<tr><td>Успешные поиски, п.п.</td><td>0,000</td><td>0,000</td><td>0,000</td><td>0</td><td>5</td><td>0</td></tr>
+<tr><td>Построение туннеля, мс</td><td>-1,194</td><td>6,455</td><td>14,228</td><td>4</td><td>0</td><td>1</td></tr>
+<tr><td>Первое сообщение, мс</td><td>-1,089</td><td>0,367</td><td>1,646</td><td>3</td><td>0</td><td>2</td></tr>
+<tr><td>Сообщение в активной сессии, мс</td><td>-0,244</td><td>0,077</td><td>0,540</td><td>3</td><td>0</td><td>2</td></tr>
+<tr><td>Доставка после отказа ретранслятора, мс</td><td>-36,490</td><td>8,433</td><td>9,344</td><td>3</td><td>0</td><td>2</td></tr>
+<tr><td>Обнаружение отказа n00, мс</td><td>-86,931</td><td>74,798</td><td>138,884</td><td>3</td><td>0</td><td>2</td></tr>
+<tr><td>Обновление таблиц после отказа n00, мс</td><td>-96,582</td><td>60,540</td><td>124,726</td><td>3</td><td>0</td><td>2</td></tr>
+<tr><td>Чтение после отказа хранителя, мс</td><td>-2,756</td><td>0,559</td><td>5,782</td><td>3</td><td>0</td><td>2</td></tr>
+<tr><td>Поиск с отказом кандидата, мс</td><td>-4,148</td><td>0,909</td><td>13,961</td><td>3</td><td>0</td><td>2</td></tr>
+</tbody></table></div>
+<h2>Время поиска по числу итераций</h2><p>Длительность и количество RPC приведены по медиане.</p><div class="scroll"><table>
+<thead><tr><th>Схема</th><th>Итерации</th><th>n</th><th>RPC</th><th>Время, мс</th></tr></thead><tbody>
+<tr><td>Звезда</td><td>2</td><td>118</td><td>5,0</td><td>9,831</td></tr>
+<tr><td>Звезда</td><td>3</td><td>32</td><td>7,0</td><td>16,590</td></tr>
+<tr><td>Кольцо</td><td>2</td><td>127</td><td>5,0</td><td>9,718</td></tr>
+<tr><td>Кольцо</td><td>3</td><td>23</td><td>7,0</td><td>13,213</td></tr>
+</tbody></table></div>
+</section><footer><small>Начало серии 2026-12-20T12:08:20.468915+00:00. Таймер time.perf_counter_ns on one host. SHA-256 версии кода при сборе 445f20f8c036b39a10ad01aa3f4f31f2012b81bc14964778960fef4c175d2f1a.</small></footer></main></body></html>

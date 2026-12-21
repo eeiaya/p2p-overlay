@@ -41,12 +41,12 @@ async def converge(net, cfg, result):
                 await asyncio.sleep(cfg["window"] / 3)
                 current = await net.all("events")
                 total = sum(len(s["contacts"]) for s in current.values())
-                window_samples.append(dict(at_ns=time.monotonic_ns(), contacts=total))
+                window_samples.append(dict(at_ns=time.perf_counter_ns(), contacts=total))
         answers = await asyncio.gather(*(net.by_id[a].ask("lookup", b, False)
                                          for a, b in plan))
         tables = await net.all("snapshot")
         counts = {nid: t["total"] for nid, t in tables.items()}
-        rounds.append(dict(at_ns=time.monotonic_ns(), window_samples=window_samples,
+        rounds.append(dict(at_ns=time.perf_counter_ns(), window_samples=window_samples,
                            counts=counts, contacts=sum(counts.values()),
                            success=sum(x["found"] for x in answers) / len(answers),
                            ids=[x["lookup_id"] for x in answers]))
@@ -88,7 +88,7 @@ async def wait_clean(net, before, crash, limit, *, repair=False):
             if event and (not repair or event.get("answers", 0) > 0):
                 seen[nid] = event
         if set(seen) == witnesses and not any(victim in s["contacts"] for s in states.values()):
-            return dict(observers=seen, cleared_ns=time.monotonic_ns(),
+            return dict(observers=seen, cleared_ns=time.perf_counter_ns(),
                         survivors=sorted(states))
         require(time.monotonic() < deadline,
                 f"not all observers removed {victim[:8]} ({len(seen)}/{len(witnesses)})")
@@ -135,7 +135,7 @@ async def storage(net, output, cfg):
     before = await net.all("events")
     down = trial["holder"] = await victim.kill()
     trial["read_without_holder"] = await reader.ask("read", owner.node_id)
-    down["ack_ns"] = time.monotonic_ns()
+    down["ack_ns"] = time.perf_counter_ns()
     read = trial["read_without_holder"]
     require(read["record"] == trial["original"]["record"] and read["holders"]
             and set(read["holders"]) <= set(expected) - {victim.node_id},
@@ -192,7 +192,7 @@ async def messages(net, output, cfg):
     before = await net.all("events")
     down = trial["relay"] = await relay.kill()
     received = await sender.ask("send", tid, texts[-1])
-    down["ack_ns"] = time.monotonic_ns()
+    down["ack_ns"] = time.perf_counter_ns()
     receipts.append(received)
     require(received["tunnel_id"] != tid and received["ack"] == "APP_ACK"
             and relay.node_id not in received["route"], "route not replaced")
@@ -218,7 +218,7 @@ async def small(net, output, cfg):
 
 
 async def execute(net, cfg, data, short=False):
-    data.update(plan=schedule(list(net.by_id), cfg["seed"]), started_ns=time.monotonic_ns())
+    data.update(plan=schedule(list(net.by_id), cfg["seed"]), started_ns=time.perf_counter_ns())
     await net.launch()
     await converge(net, cfg, data)
     if short:

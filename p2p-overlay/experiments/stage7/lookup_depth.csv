@@ -1,0 +1,5 @@
+scheme,iterations,n,median_rpc,median_ms
+star,2,118,5.0,9.831
+star,3,32,7.0,16.5905
+ring,2,127,5,9.718
+ring,3,23,7,13.213

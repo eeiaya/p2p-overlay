@@ -4,6 +4,36 @@
 и `README.md`. Примеры рассчитаны на PowerShell и активное окружение Python.
 Для новой установки выполните `python -m pip install -r requirements.txt`.
 
+<a id="stage7"></a>
+
+## Этап 7. Как показать и повторить измерения
+
+Для быстрой демонстрации приложенных результатов выполните в PowerShell
+
+```powershell
+python scripts/run_stage7.py --check
+if ($LASTEXITCODE -eq 0) { Invoke-Item .\experiments\stage7\stage7.html }
+```
+
+Выберите в отчёте «Графики» и нажмите на нужный показатель. Сначала
+сравните время сходимости в пяти парах. В разделе «Таблицы» найдите
+задержку первого и следующих сообщений. В `experiments/stage7/routes.csv`
+можно показать, какой узел отключили и как изменился путь.
+
+Чтобы измерить всё заново и открыть свой результат, выполните
+
+```powershell
+$run = "runs/stage7_$(Get-Date -Format yyyyMMdd_HHmmss_fff)"
+python scripts/run_stage7.py --out $run
+if ($LASTEXITCODE -eq 0) { Invoke-Item (Join-Path $run 'stage7.html') }
+```
+
+Для повторной проверки этого запуска в том же терминале используйте
+`python scripts/run_stage7.py --check $run`. Можно и просто выполнить
+`python scripts/run_stage7.py`, тогда каталог будет выбран автоматически.
+Из папки с результатами можно перенести один `stage7.html` на другой компьютер.
+Для перепроверки сохраните всю папку, включая `source`.
+
 ## Один терминал для показа на защите
 
 ```powershell

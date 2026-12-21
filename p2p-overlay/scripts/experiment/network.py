@@ -79,7 +79,7 @@ state_dir = {json.dumps(self.directory.as_posix())}
         require(type(pid) is int and pid > 0, f"{self.name} invalid worker PID: {pid!r}")
         self.worker_pid = pid
         self.starts.append(dict(pid=pid, launcher_pid=self.proc.pid, node_id=self.node_id,
-                                port=self.port, ready_ns=time.monotonic_ns()))
+                                port=self.port, ready_ns=time.perf_counter_ns()))
 
     async def read(self):
         try:
@@ -101,7 +101,7 @@ state_dir = {json.dumps(self.directory.as_posix())}
     async def kill(self):
         require(self.alive, f"{self.name} already stopped")
         require(self.worker_pid is not None, f"{self.name} has not reported its PID")
-        before = time.monotonic_ns()
+        before = time.perf_counter_ns()
         if self.worker_pid == self.proc.pid:
             self.proc.kill()
         else:
@@ -112,7 +112,7 @@ state_dir = {json.dumps(self.directory.as_posix())}
         rc = await asyncio.wait_for(self.proc.wait(), 10)
         require(rc != 0, f"{self.name} unexpectedly exited normally")
         return dict(node=self.node_id, pid=self.worker_pid, launcher_pid=self.proc.pid, sent_ns=before,
-                    exited_ns=time.monotonic_ns(), exit_code=rc)
+                    exited_ns=time.perf_counter_ns(), exit_code=rc)
 
     async def stop(self):
         if not self.alive:
@@ -170,7 +170,7 @@ class Network:
         await n.ask("join", seed.port)
         await n.ask("start_background")
         return dict(seed=seed.node_id, pid=n.worker_pid, launcher_pid=n.proc.pid,
-                    joined_ns=time.monotonic_ns())
+                    joined_ns=time.perf_counter_ns())
 
     async def stop(self):
         await asyncio.gather(*(n.stop() for n in self.nodes))

@@ -22,7 +22,7 @@ class RoutingMaintenance:
         if not self.node.table.remove(contact.node_id):
             return False
         self.events.append(dict(peer=contact.node_id.hex(), cause=cause,
-                                removed_ns=time.monotonic_ns(), size=len(self.node.table)))
+                                removed_ns=time.perf_counter_ns(), size=len(self.node.table)))
         self.node._schedule_dump()
         return True
 
@@ -57,7 +57,7 @@ class RoutingMaintenance:
         await self.node.settle()
         for event in losses:
             if event["peer"] == target.hex():
-                event.update(refresh_ns=time.monotonic_ns(),
+                event.update(refresh_ns=time.perf_counter_ns(),
                              lookup_id=result.trace["lookup_id"],
                              answers=len(result.closest))
 

@@ -31,7 +31,7 @@ class LabNode(Node):
             if (conn.session.peer.node_id.hex() == sender
                     and decode_body(frame.payload).get("target") == target):
                 self.armed = None
-                emit(dict(event="in_flight", at_ns=time.monotonic_ns(), source=sender,
+                emit(dict(event="in_flight", at_ns=time.perf_counter_ns(), source=sender,
                           target=target, request=frame.request_id.hex()))
                 await asyncio.sleep(10)
                 return None

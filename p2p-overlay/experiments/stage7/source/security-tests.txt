@@ -1,0 +1,36 @@
+test_bad_certificate_nodeid_rejected (test_security.Credentials.test_bad_certificate_nodeid_rejected) ... ok
+test_certified_port (test_security.Credentials.test_certified_port) ... ok
+test_changed_client_hello_rejected (test_security.Credentials.test_changed_client_hello_rejected) ... ok
+test_client_without_certificate_refused (test_security.Credentials.test_client_without_certificate_refused) ... ok
+test_local_identity_must_match_certificate (test_security.Credentials.test_local_identity_must_match_certificate) ... ok
+test_lost_key_not_silently_regenerated (test_security.Credentials.test_lost_key_not_silently_regenerated) ... ok
+test_missing_credentials_no_plaintext_fallback (test_security.Credentials.test_missing_credentials_no_plaintext_fallback) ... ok
+test_mixed_ca_and_leaf_fail_at_startup (test_security.Credentials.test_mixed_ca_and_leaf_fail_at_startup) ... ok
+test_modified_ciphertext_cannot_be_read (test_security.Credentials.test_modified_ciphertext_cannot_be_read) ... ok
+test_old_tls_refused (test_security.Credentials.test_old_tls_refused) ... ok
+test_regeneration_preserves_existing_keys (test_security.Credentials.test_regeneration_preserves_existing_keys) ... ok
+test_replay_from_closed_session_at_same_position (test_security.Credentials.test_replay_from_closed_session_at_same_position) ... ok
+test_replay_within_session (test_security.Credentials.test_replay_within_session) ... ok
+test_server_signed_by_unknown_ca_refused (test_security.Credentials.test_server_signed_by_unknown_ca_refused) ... ok
+test_session_prefix_fragmentation_and_sequence (test_security.Credentials.test_session_prefix_fragmentation_and_sequence) ... ok
+test_strict_tls_and_no_session_tickets (test_security.Credentials.test_strict_tls_and_no_session_tickets) ... ok
+test_untrusted_client_identity_refused (test_security.Credentials.test_untrusted_client_identity_refused) ... ok
+test_wrong_address_refused (test_security.Credentials.test_wrong_address_refused) ... ok
+test_duplicate_request_not_dispatched_after_reconnect (test_security.NetworkSecurity.test_duplicate_request_not_dispatched_after_reconnect) ... [('127.0.0.1', 42268)] duplicate request rejected
+[('127.0.0.1', 42284)] duplicate request rejected
+ok
+test_plain_tcp_does_not_invoke_handler (test_security.NetworkSecurity.test_plain_tcp_does_not_invoke_handler) ... ok
+test_unexpected_peer_on_new_and_pooled_connections (test_security.NetworkSecurity.test_unexpected_peer_on_new_and_pooled_connections) ... [a] RPC FIND_NODE -> 127.0.0.1:40825 FAILED (AuthenticationError)
+[a] RPC FIND_NODE -> 127.0.0.1:40825 FAILED (AuthenticationError)
+[a] RPC FIND_NODE -> 127.0.0.1:40825 FAILED (AuthenticationError)
+[a] RPC FIND_NODE -> 127.0.0.1:40825 FAILED (AuthenticationError)
+ok
+test_valid_but_foreign_sender_rejected_before_observe (test_security.NetworkSecurity.test_valid_but_foreign_sender_rejected_before_observe) ... [b] bad PING from ('127.0.0.1', 52566): sender does not match TLS peer
+ok
+test_wrong_sender_in_pong_is_not_trusted (test_security.NetworkSecurity.test_wrong_sender_in_pong_is_not_trusted) ... [a] RPC PING -> 127.0.0.1:35139 FAILED (WireError)
+ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 0.332s
+
+OK

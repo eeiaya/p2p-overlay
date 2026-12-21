@@ -112,7 +112,7 @@ async def collect(output, path, mode):
     (output / "stage6.toml").write_text(config, encoding="utf-8")
     meta = dict(format=1, mode=mode, start_utc=stamp(), code_sha256=version(),
                 python=platform.python_version(), openssl=ssl.OPENSSL_VERSION,
-                platform=platform.system(), time_base="time.monotonic_ns on one host",
+                platform=platform.system(), time_base="time.perf_counter_ns on one host",
                 underlay="TCP 127.0.0.1", netem=None, parameters=params, options=options)
     save(output / "manifest.json", meta)
     if mode != "small":
@@ -143,7 +143,7 @@ async def collect(output, path, mode):
                     record["failure"] = f"{type(exc).__name__}: {exc}"
                     raise
                 finally:
-                    record["finished_ns"] = time.monotonic_ns()
+                    record["finished_ns"] = time.perf_counter_ns()
                     await net.stop()
                     record.update(net.export())
                     save(output / (label + ".json"), record)
